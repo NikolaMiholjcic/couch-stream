@@ -29,8 +29,8 @@ own **Xbox 360 controller**. The game needs no changes and no mods, and the PC n
 
 ## Downloads
 
-Get the installers from the repo's **[Releases page](https://github.com/NikolaMiholjcic/couch-stream/releases/latest)**
-(the repo is private, so you need to be added as a collaborator). Pick the one for your computer:
+Get the installers from the **[Releases page](https://github.com/NikolaMiholjcic/couch-stream/releases/latest)**
+(free, no account needed). Pick the one for your computer:
 
 | Computer | File |
 |---|---|
@@ -45,7 +45,7 @@ The installers aren't signed with a paid certificate:
 - **Windows:** if you see "Windows protected your PC", click **More info → Run anyway**.
 - **macOS:** if it says the app can't be opened, right-click the app → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
 
-No access to the repo? The PC owner can send the laptop installer over Tailscale instead: `npm run share:client -- <laptop-name>`.
+The PC owner can also send the laptop installer over Tailscale instead: `npm run share:client -- <laptop-name>`.
 
 ## Quick start
 
