@@ -28,3 +28,12 @@ test('host: authed slot, denied reason, kicked', () => {
   expect(parseHostMsg('{"t":"authed","slot":9}')).toBeNull();
   expect(parseHostMsg('{"t":"kicked"}')).toEqual({ t: 'kicked' });
 });
+
+test('host: slots', () => {
+  expect(parseHostMsg('{"t":"slots","slots":[1,3]}')).toEqual({ t: 'slots', slots: [1, 3] });
+  expect(parseHostMsg('{"t":"slots","slots":[1,0]}')).toEqual({ t: 'slots', slots: [1, 0] });
+  expect(parseHostMsg('{"t":"slots","slots":[]}')).toBeNull();
+  expect(parseHostMsg('{"t":"slots","slots":[1,2,3,4,1]}')).toBeNull();
+  expect(parseHostMsg('{"t":"slots","slots":[5]}')).toBeNull();
+  expect(parseHostMsg('{"t":"slots","slots":"1"}')).toBeNull();
+});

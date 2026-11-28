@@ -140,8 +140,20 @@ async function main(): Promise<void> {
       blocker = null;
     }
   };
+  // Tell each laptop which player slot each of its controllers got, whenever that changes.
+  const lastSlots = new Map<string, string>();
+  const sendSlots = () => {
+    for (const [id, s] of sessions) {
+      const slots = players.slotsOf(id);
+      const key = slots.join(',');
+      if (slots.length === 0 || lastSlots.get(id) === key) continue;
+      lastSlots.set(id, key);
+      s.send({ t: 'slots', slots });
+    }
+  };
   players.onChange(() => {
     updatePower();
+    sendSlots();
     pushState();
   });
 
@@ -170,6 +182,8 @@ async function main(): Promise<void> {
         const r = players.join(s.deviceId, s.name);
         if ('deny' in r) return { deny: r.deny };
         sessions.set(s.deviceId, s);
+        lastSlots.delete(s.deviceId);
+        setImmediate(sendSlots);
         s.onMessage((m) => {
           if (m.t === 'answer' || m.t === 'ice') send(IPC.signal, s.deviceId, m);
           else if (m.t === 'leave') {

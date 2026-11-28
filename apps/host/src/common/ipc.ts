@@ -4,6 +4,8 @@ import type { ClientMsg, HostMsg } from '@couch/shared';
 
 export interface PlayerInfo {
   deviceId: string;
+  /** Which controller on that laptop (0 = the laptop's first player). */
+  padIndex: number;
   name: string;
   slot: number;
   userIndex: number | null;

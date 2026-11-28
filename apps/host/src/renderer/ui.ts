@@ -157,7 +157,7 @@ function render(): void {
       if (!p) return el('li', { cls: 'slot empty' }, el('span', { cls: 'slot-n', textContent: `P${slot}` }), el('span', { cls: 'muted', textContent: 'Open' }));
       const st = playerStatus(p);
       const pc = hub.pcs().get(p.deviceId);
-      const kick = el('button', { cls: 'ghost', textContent: 'Kick', onclick: () => api.kick(p.deviceId) });
+      const kick = el('button', { cls: 'ghost', textContent: 'Kick laptop', title: 'Disconnects this laptop and all its players', onclick: () => api.kick(p.deviceId) });
       return el(
         'li',
         { cls: 'slot' },
