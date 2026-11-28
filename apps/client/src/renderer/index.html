@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; connect-src 'self' wss: ws://localhost:*"
+    />
+    <title>Couch Stream</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <section id="connect" class="screen center" hidden>
+      <form id="connect-form" class="card" autocomplete="off">
+        <h1>Couch Stream</h1>
+        <p class="muted">Connect to the PC running Couch Stream Host. It shows the address and PIN.</p>
+        <label>PC address <input id="address" placeholder="192.168.1.20 or pc-name.tailnet.ts.net" spellcheck="false" /></label>
+        <label>Your name <input id="name" maxlength="32" /></label>
+        <label>PIN <input id="pin" inputmode="numeric" maxlength="7" placeholder="123 456" /></label>
+        <p id="connect-error" class="error" role="alert"></p>
+        <button id="connect-btn" type="submit">Connect</button>
+      </form>
+    </section>
+
+    <section id="confirm" class="screen center" hidden>
+      <div class="card">
+        <h1>Check the PC code</h1>
+        <p class="muted">The PC shows a code under the PIN. It must be the same as this one:</p>
+        <div id="confirm-code" class="code">····-····</div>
+        <div class="buttons">
+          <button id="confirm-yes">Yes, they match</button>
+          <button id="confirm-no" class="ghost">No, they differ</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="play" class="screen" hidden>
+      <div id="stage"><video id="video" autoplay playsinline></video></div>
+
+      <div id="overlay" class="overlay" hidden>
+        <div class="card">
+          <p id="overlay-text"></p>
+          <div id="overlay-actions" class="buttons"></div>
+        </div>
+      </div>
+
+      <div id="hint" class="hint"><span id="slot"></span> · <kbd>F1</kbd> view &amp; menu · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
+
+      <div id="stats" class="stats" hidden></div>
+
+      <div id="menu" class="menu" hidden>
+        <div class="card">
+          <h2>What this laptop shows</h2>
+          <div id="views" class="views"></div>
+          <div class="buttons">
+            <button id="fit-contain" class="seg">Keep shape</button>
+            <button id="fit-stretch" class="seg">Stretch to fill</button>
+          </div>
+          <h2>Controls</h2>
+          <p class="muted small">
+            Left stick <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · right stick arrows · A <kbd>Space</kbd> · B <kbd>C</kbd> · X <kbd>R</kbd> · Y <kbd>F</kbd> ·
+            LB/RB <kbd>Q</kbd>/<kbd>E</kbd> · LT/RT <kbd>Z</kbd>/<kbd>X</kbd> · Start <kbd>Enter</kbd> · Back <kbd>Tab</kbd> · d-pad <kbd>1</kbd>–<kbd>4</kbd>.
+            A controller plugged into this laptop works too.
+          </p>
+          <div class="buttons">
+            <button id="menu-fullscreen">Fullscreen</button>
+            <button id="menu-forget" class="ghost">Forget this PC</button>
+            <button id="menu-close">Close (Esc)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>

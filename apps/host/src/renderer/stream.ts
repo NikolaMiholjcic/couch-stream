@@ -56,8 +56,10 @@ export class PeerHub {
       if (e.data instanceof ArrayBuffer && e.data.byteLength === 17) this.api.input(deviceId, e.data);
     };
 
+    // Audio and video go out as separate streams on purpose: WebRTC lip-sync only applies within one
+    // stream, and it would hold video back to match audio's (larger) jitter buffer.
     for (const track of stream.getTracks()) {
-      const tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+      const tr = pc.addTransceiver(track, { direction: 'sendonly', streams: [new MediaStream([track])] });
       if (track.kind === 'video') preferH264(tr);
     }
 

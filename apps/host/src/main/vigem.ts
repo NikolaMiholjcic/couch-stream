@@ -29,6 +29,8 @@ const BUTTON_MAP: [string, number][] = [
   ['GUIDE', Btn.GUIDE],
 ];
 
+const STICKS = ['leftX', 'leftY', 'rightX', 'rightY'] as const;
+
 const axis = (v: number): number => Math.max(-1, Math.min(1, v / 32767));
 const dir = (pos: boolean, neg: boolean): number => (pos === neg ? 0 : pos ? 1 : -1);
 
@@ -81,6 +83,12 @@ export function createVigemDriver(): PadDriver {
       const e = c.connect();
       if (e) throw new Error(`Could not plug a virtual controller: ${e.message}`);
       c.updateMode = 'manual';
+      // A freshly plugged pad reports stick drift (lx≈-3356 etc.) until a real report arrives, and
+      // vigemclient skips reports whose values look unchanged. Nudge the sticks, then send true neutral.
+      for (const k of STICKS) c.axis[k]?.setValue(0.01);
+      c.update();
+      for (const k of STICKS) c.axis[k]?.setValue(0);
+      c.update();
       let plugged = true;
       return {
         get userIndex(): number | null {
