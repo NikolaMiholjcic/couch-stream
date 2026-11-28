@@ -1,0 +1,20 @@
+appId: local.couchstream.host
+productName: Couch Stream Host
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+# vigemclient's native addon and the ViGEmClient DLL cannot load from inside the asar archive.
+asarUnpack:
+  - '**/*.node'
+  - '**/*.dll'
+npmRebuild: false
+win:
+  target: nsis
+  artifactName: Couch-Stream-Host-Setup-${version}.exe
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Couch Stream Host

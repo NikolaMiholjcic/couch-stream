@@ -73,3 +73,16 @@ Laptop (Electron client)                      Windows PC (Electron host)
 ## Left to the builder
 
 Host UI styling, client menu styling, the exact default bitrate (start at 20 Mbps), and the installer settings.
+
+## No hosting (added 2026-11-28)
+
+The user asked that nothing be hosted. The design already needs no server: the host PC runs signaling itself and media goes peer-to-peer with `iceServers: []`. Play across houses uses Tailscale: both machines join one tailnet, the host lists its Tailscale name and 100.x address, and ICE uses the Tailscale interface's host candidates. The client installer is sent to laptops with Taildrop (`npm run share:client -- <device>`). No GitHub Releases or download server is needed.
+
+## Decisions made during implementation
+
+- **Cert check before pairing:** the client reads the host certificate with a throwaway TLS connection (`probeCert`), the user confirms the short code, and the hash is pinned *before* the WSS connection opens. This replaces holding Chromium's verify callback while the user decides. Same security, with no race and no stalled socket.
+- **Audio and video as separate streams:** WebRTC lip-sync only applies within one MediaStream, and it delays video to match audio's jitter buffer.
+- **Zero playout delay on the client** (`WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/`): the measured video jitter buffer dropped from ~39 ms to ~0.4 ms. `COUCH_NO_ZERO_DELAY=1` turns it off if Wi-Fi stutters.
+- **ViGEm neutral on plug:** a fresh virtual pad reports stick drift (lx≈-3356) until a real report is sent, and vigemclient skips "unchanged" reports. The driver nudges the sticks and sends a true neutral right after plugging.
+- **`loadOrCreateCert` is async** (selfsigned 5 is promise-only).
+- Host UI has a bitrate selector (5/10/20/30 Mbps, default 20) for weak Wi-Fi or remote play.

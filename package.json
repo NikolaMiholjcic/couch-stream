@@ -11,7 +11,13 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "dev:host": "npm run dev -w @couch/host",
+    "dev:client": "npm run dev -w @couch/client",
+    "dist:host": "npm run build -w @couch/host && electron-builder --win --projectDir apps/host",
+    "dist:client:win": "npm run build -w @couch/client && electron-builder --win --projectDir apps/client",
+    "dist:client:mac": "npm run build -w @couch/client && electron-builder --mac --projectDir apps/client",
+    "share:client": "node scripts/share-client.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

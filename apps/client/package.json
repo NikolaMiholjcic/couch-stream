@@ -1,16 +1,22 @@
 {
   "name": "@couch/client",
+  "productName": "Couch Stream",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Couch Stream client (laptop)",
+  "author": "Couch Stream",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview"
   },
-  "dependencies": {
-    "@couch/shared": "*"
+  "devDependencies": {
+    "@couch/shared": "*",
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "vite": "^8.4.0"
   }
 }
