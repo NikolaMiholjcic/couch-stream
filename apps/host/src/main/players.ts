@@ -1,4 +1,7 @@
 import { NEUTRAL, decodeInput, padEquals, type PadState } from '@couch/shared';
+import type { PlayerInfo } from '../common/ipc';
+
+export type { PlayerInfo };
 
 export interface VirtualPad {
   update(s: PadState): void;
@@ -10,14 +13,10 @@ export interface PadDriver {
   plug(): VirtualPad;
 }
 
-export interface PlayerInfo {
-  deviceId: string;
-  name: string;
-  slot: number;
-  userIndex: number | null;
-  connected: boolean;
-  lastInputAt: number;
-}
+/** Driver used when ViGEmBus is missing: streaming still works, input goes nowhere. */
+export const NULL_DRIVER: PadDriver = {
+  plug: () => ({ userIndex: null, update: () => {}, unplug: () => {} }),
+};
 
 export interface PlayerOptions {
   maxPlayers: number;
