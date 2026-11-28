@@ -3,6 +3,8 @@
   "references": [
     { "path": "packages/shared" },
     { "path": "apps/host" },
-    { "path": "apps/host/tsconfig.web.json" }
+    { "path": "apps/host/tsconfig.web.json" },
+    { "path": "apps/client" },
+    { "path": "apps/client/tsconfig.web.json" }
   ]
 }

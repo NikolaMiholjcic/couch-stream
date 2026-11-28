@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../.tsbuild/client-node",
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["src/main", "src/preload", "src/common", "src/renderer/input", "test", "electron.vite.config.ts"],
+  "references": [{ "path": "../../packages/shared" }]
+}

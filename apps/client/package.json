@@ -1,0 +1,16 @@
+{
+  "name": "@couch/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Couch Stream client (laptop)",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview"
+  },
+  "dependencies": {
+    "@couch/shared": "*"
+  }
+}
