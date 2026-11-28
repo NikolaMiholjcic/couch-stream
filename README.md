@@ -16,13 +16,14 @@ There is no server, cloud account or subscription. All of it runs on the PC and 
 - **Different houses:** put the PC and the laptop on the same [Tailscale](https://tailscale.com) tailnet
   (the free personal plan is enough). The host accepts Tailscale addresses (100.64.0.0/10, `fd7a:115c:a1e0::/48`)
   and shows its Tailscale name. Nothing else changes.
-- **Installers** go to laptops over Tailscale too (Taildrop): `npm run share:client -- <laptop-name>`.
+- **Installers** are on the repo's [Releases page](https://github.com/NikolaMiholjcic/couch-stream/releases/latest) (private: only people with repo access can download), or can be sent over Tailscale with Taildrop: `npm run share:client -- <laptop-name>`.
 
 ## Set up the PC (host, Windows 10/11)
 
 1. Install the **ViGEmBus 1.22.0** driver (it creates the virtual controllers):
    `winget install ViGEm.ViGEmBus`, or the installer from its GitHub releases page.
-2. Run `Couch-Stream-Host-Setup-0.1.0.exe` (from `apps/host/dist/`, or build it, see below).
+2. Download `Couch-Stream-Host-Setup-*.exe` from [Releases](https://github.com/NikolaMiholjcic/couch-stream/releases/latest) and run it.
+   It is unsigned, so if SmartScreen warns, click **More info → Run anyway**.
 3. When Windows Firewall asks, allow **Private networks** only. (The Tailscale adapter counts as Private.)
 4. Optional, for play across houses: install Tailscale and sign in (`winget install Tailscale.Tailscale`).
 
@@ -31,8 +32,9 @@ The host window shows the **PIN**, the **PC code** and the addresses laptops can
 ## Set up a laptop (client, Windows or macOS)
 
 1. Get the installer onto the laptop:
+   - Windows: download `Couch-Stream-Setup-*.exe` from [Releases](https://github.com/NikolaMiholjcic/couch-stream/releases/latest), or
    - over Tailscale: on the PC run `npm run share:client -- <laptop-tailscale-name>`, or
-   - copy `apps/client/dist/Couch-Stream-Setup-0.1.0.exe` with a USB stick.
+   - copy it from `apps/client/dist/` with a USB stick.
    - macOS: build the `.dmg` on a Mac (`npm run dist:client:mac`). It is unsigned, so the first time,
      right-click the app → **Open**.
 2. Open **Couch Stream** and enter the PC address (shown on the host), your name and the PIN.
@@ -100,6 +102,10 @@ npm run dist:client:win
 npm run dist:client:mac   # on a Mac
 npm run share:client -- <tailscale-device>   # send the client installer via Taildrop
 ```
+
+Publishing a new version: bump `version` in `apps/host/package.json` and `apps/client/package.json`, run both `dist`
+scripts, then `gh release create vX.Y.Z apps/host/dist/*.exe apps/client/dist/*.exe --title "Couch Stream X.Y.Z"`.
+Installers are kept out of git on purpose (each is >100 MB, over GitHub's file limit).
 
 Layout: `packages/shared` (pad state, wire format, signaling messages, view math), `apps/host` (Electron, Windows:
 capture, WebRTC, WSS signaling, PIN pairing, ViGEm pads), `apps/client` (Electron: pairing, cert pinning, views,
