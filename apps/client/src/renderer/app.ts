@@ -1,8 +1,9 @@
-import { NEUTRAL, VIEW_MODES, mergePads, regionOf, shortCode, videoLayout, type ClientMsg, type DenyReason, type ViewMode } from '@couch/shared';
+import { NEUTRAL, VIEW_MODES, regionOf, shortCode, videoLayout, type ClientMsg, type DenyReason, type ViewMode } from '@couch/shared';
 import { authority, parseAddress, type ClientApi, type Fit, type HostRecord } from '../common/ipc';
 import { Connection } from './connection';
 import { DEFAULT_KEYMAP, KeyTracker, keysToPad, mappedKeys } from './input/keyboard';
-import { gamepadToPad, pickGamepad } from './input/gamepad';
+import { gamepadToPad } from './input/gamepad';
+import { PadAssigner } from './input/assign';
 import { InputSender } from './input/sender';
 import { StatsReader } from './stats';
 
@@ -15,7 +16,7 @@ declare global {
 const api = window.client;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const RETRY_MS = 2000;
-const PASSTHROUGH_KEYS = new Set(['F1', 'F3', 'F11']);
+const PASSTHROUGH_KEYS = new Set(['F1', 'F2', 'F3', 'F11']);
 const GAME_KEYS = mappedKeys(DEFAULT_KEYMAP);
 
 type Screen = 'connect' | 'confirm' | 'play';
@@ -30,6 +31,9 @@ let screen: Screen = 'connect';
 let menuOpen = false;
 let statsOpen = false;
 let stopped = false;
+/** PC player slot for each local player, as last reported by the host. */
+let pcSlots: number[] = [];
+const assigner = new PadAssigner(localStorage.getItem('keyboardSeparate') === '1');
 
 const tracker = new KeyTracker();
 const sender = new InputSender((b) => {
@@ -115,6 +119,7 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
   if (retryTimer) clearTimeout(retryTimer);
   conn?.close();
   dc = null;
+  pcSlots = [];
   sender.reset();
   stats.reset();
   show('play');
@@ -129,8 +134,14 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
       pendingPair = null;
     },
     onAuthed: (slot) => {
-      $('slot').textContent = `Player ${slot}`;
+      pcSlots = [slot];
+      renderSlots();
       overlay('Waiting for video…');
+    },
+    onSlots: (slots) => {
+      pcSlots = slots;
+      renderSlots();
+      if (menuOpen) renderMenu();
     },
     onDenied: (reason) => denied(reason, pairing),
     onKicked: () => {
@@ -267,6 +278,7 @@ function renderMenu(): void {
       return b;
     }),
   );
+  renderPlayers();
   $('fit-contain').classList.toggle('active', fit === 'contain');
   $('fit-stretch').classList.toggle('active', fit === 'stretch');
 }
@@ -274,6 +286,7 @@ function renderMenu(): void {
 function setMenu(open: boolean): void {
   menuOpen = open;
   $('menu').hidden = !open;
+  if (open) document.body.classList.remove('hide-cursor');
   if (open) {
     tracker.clear();
     renderMenu();
@@ -322,6 +335,13 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return setMenu(!menuOpen);
   }
+  if (e.code === 'F2') {
+    e.preventDefault();
+    const next = VIEW_MODES[(VIEW_MODES.indexOf(viewMode) + 1) % VIEW_MODES.length]!;
+    setView(next);
+    toast(VIEW_LABELS[next]);
+    return;
+  }
   if (e.code === 'F3') {
     e.preventDefault();
     statsOpen = !statsOpen;
@@ -350,12 +370,94 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) tracker.clear();
 });
 
+const connectedPads = (): Gamepad[] => [...navigator.getGamepads()].filter((g): g is Gamepad => !!g && g.connected);
+
 setInterval(() => {
-  if (screen !== 'play' || dc?.readyState !== 'open') return;
-  const keys = menuOpen ? NEUTRAL : keysToPad(tracker.pressed, DEFAULT_KEYMAP);
-  const gp = menuOpen || !document.hasFocus() ? null : pickGamepad(navigator.getGamepads());
-  sender.tick(gp ? mergePads(keys, gamepadToPad(gp)) : keys);
+  if (screen !== 'play') return;
+  const pads = connectedPads();
+  for (const [gp, player] of assigner.update(pads.map((g) => g.index))) {
+    toast(`Controller ${gp + 1} → player ${player + 1} on this laptop`);
+    if (menuOpen) renderMenu();
+  }
+  if (dc?.readyState !== 'open') return;
+  // Input only counts while this window has focus, so nothing is pressed "by accident" in the background.
+  const active = !menuOpen && document.hasFocus();
+  const keys = active ? keysToPad(tracker.pressed, DEFAULT_KEYMAP) : NEUTRAL;
+  const byIndex = new Map(pads.map((g) => [g.index, g]));
+  sender.tick(
+    assigner.states(keys, (i) => {
+      const g = active ? byIndex.get(i) : undefined;
+      return g ? gamepadToPad(g) : null;
+    }),
+  );
 }, 8);
+
+// ---------------- local players ----------------
+
+function describePlayer(i: number): string {
+  const p = assigner.players[i]!;
+  const parts: string[] = [];
+  if (p.keyboard) parts.push('Keyboard');
+  if (p.gamepad !== null) {
+    const live = connectedPads().some((g) => g.index === p.gamepad);
+    parts.push(`Controller ${p.gamepad + 1}${live ? '' : ' (disconnected)'}`);
+  }
+  return parts.join(' + ') || 'No input yet: plug in a controller';
+}
+
+function renderSlots(): void {
+  const named = pcSlots.map((s) => (s ? `Player ${s}` : 'waiting'));
+  $('slot').textContent = named.length > 1 ? named.join(' + ') : (named[0] ?? '');
+}
+
+function renderPlayers(): void {
+  $('local-players').replaceChildren(
+    ...assigner.players.map((_, i) => {
+      const row = document.createElement('li');
+      const who = document.createElement('span');
+      who.textContent = describePlayer(i);
+      const slot = document.createElement('b');
+      const s = pcSlots[i];
+      slot.textContent = s ? `PC player ${s}` : s === 0 ? 'Waiting: the PC has 4 players' : 'Connecting…';
+      row.append(who, slot);
+      return row;
+    }),
+  );
+  ($('kb-separate') as HTMLInputElement).checked = assigner.isKeyboardSeparate;
+  ($('remove-player') as HTMLButtonElement).disabled = assigner.players.length <= 1;
+}
+
+$('kb-separate').onchange = () => {
+  const v = ($('kb-separate') as HTMLInputElement).checked;
+  localStorage.setItem('keyboardSeparate', v ? '1' : '0');
+  assigner.setKeyboardSeparate(v, connectedPads().map((g) => g.index));
+  renderPlayers();
+};
+$('remove-player').onclick = () => {
+  assigner.removeLast();
+  renderPlayers();
+};
+
+// ---------------- toast + cursor ----------------
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+function toast(text: string): void {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('visible');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('visible'), 2500);
+}
+
+// Hide the mouse pointer over the game after 2 s without movement; it comes back on any move.
+let cursorTimer: ReturnType<typeof setTimeout> | null = null;
+window.addEventListener('mousemove', () => {
+  document.body.classList.remove('hide-cursor');
+  if (cursorTimer) clearTimeout(cursorTimer);
+  cursorTimer = setTimeout(() => {
+    if (screen === 'play' && !menuOpen) document.body.classList.add('hide-cursor');
+  }, 2000);
+});
 
 // ---------------- boot ----------------
 
@@ -380,3 +482,10 @@ void boot();
     return conn?.peer ?? null;
   },
 };
+
+// Keep the "Players on this laptop" list current while the menu is open.
+for (const ev of ['gamepadconnected', 'gamepaddisconnected'] as const) {
+  window.addEventListener(ev, () => {
+    if (menuOpen) renderMenu();
+  });
+}

@@ -19,5 +19,6 @@ mac:
       arch: [arm64, x64]
   category: public.app-category.games
   artifactName: Couch-Stream-${version}-${arch}.dmg
-  # Unsigned build: first launch needs right-click → Open.
-  identity: null
+  # No paid Apple certificate: ad-hoc signed (required on Apple Silicon). First launch needs right-click → Open.
+  identity: '-'
+  hardenedRuntime: false

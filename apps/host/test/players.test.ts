@@ -1,4 +1,4 @@
-import { Btn, NEUTRAL, encodeInput, type PadState } from '@couch/shared';
+import { Btn, NEUTRAL, encodeInput, encodeInputV1, type PadState } from '@couch/shared';
 import { PlayerManager, type PadDriver, type VirtualPad } from '../src/main/players';
 
 class FakePad implements VirtualPad {
@@ -57,22 +57,22 @@ test('freed slot is reused lowest-first', () => {
 
 test('applies newer seq, ignores equal/older seq (out-of-order/duplicate)', () => {
   pm.join('d1', 'One');
-  pm.input('d1', encodeInput(5, A));
-  pm.input('d1', encodeInput(4, B));
-  pm.input('d1', encodeInput(5, B));
+  pm.input('d1', encodeInput(5, [A]));
+  pm.input('d1', encodeInput(4, [B]));
+  pm.input('d1', encodeInput(5, [B]));
   expect(driver.pads[0]!.updates).toEqual([A]);
 });
 
 test('unchanged state is not re-sent to the driver', () => {
   pm.join('d1', 'One');
-  pm.input('d1', encodeInput(1, A));
-  pm.input('d1', encodeInput(2, A));
+  pm.input('d1', encodeInput(1, [A]));
+  pm.input('d1', encodeInput(2, [A]));
   expect(driver.pads[0]!.updates).toHaveLength(1);
 });
 
 test('stale: no input for 501 ms → pad updated to NEUTRAL once', () => {
   pm.join('d1', 'One');
-  pm.input('d1', encodeInput(1, A));
+  pm.input('d1', encodeInput(1, [A]));
   t = 500;
   pm.tick();
   expect(driver.pads[0]!.updates).toEqual([A]);
@@ -82,25 +82,25 @@ test('stale: no input for 501 ms → pad updated to NEUTRAL once', () => {
   pm.tick();
   expect(driver.pads[0]!.updates).toEqual([A, NEUTRAL]);
   // Input resuming after a freeze applies again.
-  pm.input('d1', encodeInput(2, A));
+  pm.input('d1', encodeInput(2, [A]));
   expect(driver.pads[0]!.last).toEqual(A);
 });
 
 test('disconnect → NEUTRAL immediately; rejoin within 60 s → same slot, same pad, plug called once total; seq restarts at 1 accepted', () => {
   pm.join('d1', 'One');
-  pm.input('d1', encodeInput(100, A));
+  pm.input('d1', encodeInput(100, [A]));
   pm.disconnect('d1');
   expect(driver.pads[0]!.last).toEqual(NEUTRAL);
   expect(pm.list()[0]!.connected).toBe(false);
   // Input while disconnected is ignored.
-  pm.input('d1', encodeInput(101, B));
+  pm.input('d1', encodeInput(101, [B]));
   expect(driver.pads[0]!.last).toEqual(NEUTRAL);
   t = 59_000;
   pm.tick();
   expect(pm.join('d1', 'One')).toEqual({ slot: 1 });
   expect(driver.pads).toHaveLength(1);
   expect(driver.pads[0]!.unplugged).toBe(false);
-  pm.input('d1', encodeInput(1, B));
+  pm.input('d1', encodeInput(1, [B]));
   expect(driver.pads[0]!.last).toEqual(B);
 });
 
@@ -129,7 +129,7 @@ test('disconnect + 60 001 ms → unplugged, slot freed', () => {
 test('garbage packet (wrong length) ignored, no throw', () => {
   pm.join('d1', 'One');
   expect(() => pm.input('d1', new Uint8Array(3))).not.toThrow();
-  expect(() => pm.input('unknown', encodeInput(1, A))).not.toThrow();
+  expect(() => pm.input('unknown', encodeInput(1, [A]))).not.toThrow();
   expect(driver.pads[0]!.updates).toEqual([]);
 });
 
@@ -155,6 +155,72 @@ test('a throwing driver does not break the manager', () => {
   };
   const m = new PlayerManager(bad, () => t);
   m.join('d1', 'One');
-  expect(() => m.input('d1', encodeInput(1, A))).not.toThrow();
+  expect(() => m.input('d1', encodeInput(1, [A]))).not.toThrow();
   expect(() => m.kickAll()).not.toThrow();
+});
+
+describe('several controllers on one laptop', () => {
+  test('a 2-pad packet plugs a second pad in the next free slot; each pad gets its own state', () => {
+    pm.join('d1', 'One');
+    pm.join('d2', 'Two');
+    pm.input('d1', encodeInput(1, [A, B]));
+    expect(driver.pads).toHaveLength(3);
+    expect(pm.slotsOf('d1')).toEqual([1, 3]);
+    expect(driver.pads[0]!.last).toEqual(A);
+    expect(driver.pads[2]!.last).toEqual(B);
+    expect(pm.list().map((p) => [p.slot, p.name, p.padIndex])).toEqual([
+      [1, 'One', 0],
+      [2, 'Two', 0],
+      [3, 'One (2)', 1],
+    ]);
+  });
+
+  test('legacy 17-byte packets still drive pad 1', () => {
+    pm.join('d1', 'One');
+    pm.input('d1', encodeInputV1(1, A));
+    expect(driver.pads[0]!.last).toEqual(A);
+  });
+
+  test('when the PC is full the extra pad waits (slot 0) and gets a slot once one frees up', () => {
+    for (const d of ['d1', 'd2', 'd3', 'd4']) pm.join(d, d);
+    pm.input('d1', encodeInput(1, [A, B]));
+    expect(pm.slotsOf('d1')).toEqual([1, 0]);
+    expect(driver.pads).toHaveLength(4);
+    pm.leave('d4');
+    expect(pm.slotsOf('d1')).toEqual([1, 4]);
+    pm.input('d1', encodeInput(2, [A, B]));
+    expect(driver.pads[4]!.last).toEqual(B);
+  });
+
+  test('fewer pads in a packet unplugs the extra ones', () => {
+    pm.join('d1', 'One');
+    pm.input('d1', encodeInput(1, [A, B, A]));
+    expect(driver.pads).toHaveLength(3);
+    pm.input('d1', encodeInput(2, [A]));
+    expect(driver.pads[1]!.unplugged).toBe(true);
+    expect(driver.pads[2]!.unplugged).toBe(true);
+    expect(pm.slotsOf('d1')).toEqual([1]);
+  });
+
+  test('disconnect neutralizes every pad of the laptop; rejoin keeps all of them', () => {
+    pm.join('d1', 'One');
+    pm.input('d1', encodeInput(1, [A, B]));
+    pm.disconnect('d1');
+    expect(driver.pads[0]!.last).toEqual(NEUTRAL);
+    expect(driver.pads[1]!.last).toEqual(NEUTRAL);
+    t = 30_000;
+    pm.join('d1', 'One');
+    expect(pm.slotsOf('d1')).toEqual([1, 2]);
+    expect(driver.pads).toHaveLength(2);
+  });
+
+  test('stale input neutralizes every pad; kickAll unplugs every pad', () => {
+    pm.join('d1', 'One');
+    pm.input('d1', encodeInput(1, [A, B]));
+    t = 501;
+    pm.tick();
+    expect(driver.pads.map((p) => p.last)).toEqual([NEUTRAL, NEUTRAL]);
+    pm.kickAll();
+    expect(driver.pads.every((p) => p.unplugged)).toBe(true);
+  });
 });

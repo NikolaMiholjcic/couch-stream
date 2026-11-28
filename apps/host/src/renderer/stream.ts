@@ -1,4 +1,4 @@
-import type { ClientMsg, IceCandidate } from '@couch/shared';
+import { isInputPacketSize, type ClientMsg, type IceCandidate } from '@couch/shared';
 import type { HostApi } from '../common/ipc';
 
 export const DEFAULT_BITRATE = 20_000_000;
@@ -53,7 +53,7 @@ export class PeerHub {
     this.peers.set(deviceId, peer);
 
     dc.onmessage = (e: MessageEvent) => {
-      if (e.data instanceof ArrayBuffer && e.data.byteLength === 17) this.api.input(deviceId, e.data);
+      if (e.data instanceof ArrayBuffer && isInputPacketSize(e.data.byteLength)) this.api.input(deviceId, e.data);
     };
 
     // Audio and video go out as separate streams on purpose: WebRTC lip-sync only applies within one

@@ -17,6 +17,8 @@ export const DENY_REASONS: readonly DenyReason[] = ['bad-pin', 'locked', 'unknow
 export type HostMsg =
   | { t: 'paired'; deviceId: string; token: string }
   | { t: 'authed'; slot: number }
+  /** Player slot (1..4) for each controller on this laptop, in order. 0 = no free slot on the PC. */
+  | { t: 'slots'; slots: number[] }
   | { t: 'denied'; reason: DenyReason }
   | { t: 'offer'; sdp: string }
   | { t: 'ice'; candidate: IceCandidate }
@@ -107,6 +109,12 @@ export function parseHostMsg(raw: string): HostMsg | null {
       const s = o.slot;
       if (!(typeof s === 'number' && Number.isInteger(s) && s >= 1 && s <= 4)) return null;
       return { t: 'authed', slot: s };
+    }
+    case 'slots': {
+      const sl = o.slots;
+      if (!Array.isArray(sl) || sl.length < 1 || sl.length > 4) return null;
+      if (!sl.every((x) => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 4)) return null;
+      return { t: 'slots', slots: [...(sl as number[])] };
     }
     case 'denied':
       if (!(DENY_REASONS as readonly unknown[]).includes(o.reason)) return null;

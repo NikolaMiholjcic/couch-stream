@@ -86,3 +86,13 @@ The user asked that nothing be hosted. The design already needs no server: the h
 - **ViGEm neutral on plug:** a fresh virtual pad reports stick drift (lx≈-3356) until a real report is sent, and vigemclient skips "unchanged" reports. The driver nudges the sticks and sends a true neutral right after plugging.
 - **`loadOrCreateCert` is async** (selfsigned 5 is promise-only).
 - Host UI has a bitrate selector (5/10/20/30 Mbps, default 20) for weak Wi-Fi or remote play.
+
+## v0.2: several players per laptop (added 2026-11-28)
+
+- A laptop can be 1–4 players. Default: player 1 = keyboard + first controller, and each further controller becomes the next player. With "Keyboard is its own player", the keyboard is player 1 alone. Every player is its own virtual Xbox 360 pad on the PC, and the 4-player limit is shared across all laptops.
+- Input packet v2: `u8 version=2 | u32 seq | u8 count | count × 12-byte pad`. It carries the whole laptop's state in one packet, so a lost packet still can't leave anything stuck. The host plugs or unplugs pads to match `count`. Pads that find no free slot wait (slot 0) and are plugged when one frees up. v1 (17 bytes) is still accepted.
+- New host message `{t:'slots', slots:number[]}` tells the laptop which PC player each local player became.
+- A controller that disconnects keeps its player (neutral), so a dead battery doesn't make the game drop someone. A returning controller takes that seat. Players are only removed on purpose (F1 → Remove last player).
+- Disconnect, grace and kick apply to the whole laptop.
+- The laptop's mouse is never forwarded (anti-goal). Over the game the pointer auto-hides after 2 s. F2 cycles views.
+- Releases are built on GitHub Actions: Windows host and laptop `.exe`, and a macOS laptop `.dmg` (arm64 and x64, ad-hoc signed).

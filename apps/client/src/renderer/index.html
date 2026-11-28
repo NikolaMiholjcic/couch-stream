@@ -44,17 +44,25 @@
         </div>
       </div>
 
-      <div id="hint" class="hint"><span id="slot"></span> · <kbd>F1</kbd> view &amp; menu · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
+      <div id="hint" class="hint"><span id="slot"></span> · <kbd>F1</kbd> menu · <kbd>F2</kbd> next view · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
 
       <div id="stats" class="stats" hidden></div>
+      <div id="toast" class="toast"></div>
 
       <div id="menu" class="menu" hidden>
         <div class="card">
-          <h2>What this laptop shows</h2>
+          <h2>What this laptop shows <span class="muted small">(F2 cycles)</span></h2>
           <div id="views" class="views"></div>
           <div class="buttons">
             <button id="fit-contain" class="seg">Keep shape</button>
             <button id="fit-stretch" class="seg">Stretch to fill</button>
+          </div>
+          <h2>Players on this laptop</h2>
+          <ul id="local-players" class="local-players"></ul>
+          <p class="muted small">Plug in another controller and it joins as the next player automatically. Each player is a separate Xbox controller on the PC.</p>
+          <div class="buttons">
+            <label class="check"><input type="checkbox" id="kb-separate" /> Keyboard is its own player</label>
+            <button id="remove-player" class="ghost">Remove last player</button>
           </div>
           <h2>Controls</h2>
           <p class="muted small">

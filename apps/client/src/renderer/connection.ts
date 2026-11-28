@@ -3,6 +3,8 @@ import { parseHostMsg, type ClientMsg, type DenyReason, type HostMsg, type IceCa
 export interface ConnectionEvents {
   onPaired(deviceId: string, token: string): void;
   onAuthed(slot: number): void;
+  /** PC player slot for each local player (0 = waiting for a free slot). */
+  onSlots(slots: number[]): void;
   onDenied(reason: DenyReason): void;
   onKicked(): void;
   onStream(stream: MediaStream): void;
@@ -78,6 +80,8 @@ export class Connection {
         return this.ev.onPaired(m.deviceId, m.token);
       case 'authed':
         return this.ev.onAuthed(m.slot);
+      case 'slots':
+        return this.ev.onSlots(m.slots);
       case 'denied':
         this.end();
         return this.ev.onDenied(m.reason);

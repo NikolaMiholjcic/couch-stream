@@ -14,9 +14,9 @@
     "typecheck": "tsc -b",
     "dev:host": "npm run dev -w @couch/host",
     "dev:client": "npm run dev -w @couch/client",
-    "dist:host": "npm run build -w @couch/host && electron-builder --win --projectDir apps/host",
-    "dist:client:win": "npm run build -w @couch/client && electron-builder --win --projectDir apps/client",
-    "dist:client:mac": "npm run build -w @couch/client && electron-builder --mac --projectDir apps/client",
+    "dist:host": "npm run build -w @couch/host && electron-builder --win --projectDir apps/host --publish never",
+    "dist:client:win": "npm run build -w @couch/client && electron-builder --win --projectDir apps/client --publish never",
+    "dist:client:mac": "npm run build -w @couch/client && electron-builder --mac --projectDir apps/client --publish never",
     "share:client": "node scripts/share-client.mjs"
   },
   "devDependencies": {
