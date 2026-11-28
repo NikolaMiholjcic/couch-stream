@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"
+  },
+  "optionalDependencies": {
+    "vigemclient": "^1.5.3"
   }
 }
