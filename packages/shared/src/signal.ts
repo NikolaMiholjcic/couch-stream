@@ -1,0 +1,126 @@
+export interface IceCandidate {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+export type ClientMsg =
+  | { t: 'pair'; pin: string; name: string }
+  | { t: 'auth'; deviceId: string; token: string }
+  | { t: 'answer'; sdp: string }
+  | { t: 'ice'; candidate: IceCandidate }
+  | { t: 'leave' };
+
+export type DenyReason = 'bad-pin' | 'locked' | 'unknown-device' | 'full' | 'paused';
+export const DENY_REASONS: readonly DenyReason[] = ['bad-pin', 'locked', 'unknown-device', 'full', 'paused'];
+
+export type HostMsg =
+  | { t: 'paired'; deviceId: string; token: string }
+  | { t: 'authed'; slot: number }
+  | { t: 'denied'; reason: DenyReason }
+  | { t: 'offer'; sdp: string }
+  | { t: 'ice'; candidate: IceCandidate }
+  | { t: 'kicked' };
+
+export const MAX_RAW_MSG = 32_768;
+const MAX_SDP = 20_000;
+const MAX_ID = 64;
+const MAX_CANDIDATE = 2_048;
+const MAX_NAME = 32;
+
+type Obj = Record<string, unknown>;
+
+function parseObj(raw: string): Obj | null {
+  if (typeof raw !== 'string' || raw.length > MAX_RAW_MSG) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  return v as Obj;
+}
+
+const str = (v: unknown, max: number, min = 1): v is string =>
+  typeof v === 'string' && v.length >= min && v.length <= max;
+
+const isControl = (s: string): boolean => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) return true;
+  }
+  return false;
+};
+
+function parseIce(v: unknown): IceCandidate | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const o = v as Obj;
+  // An empty candidate string signals end-of-candidates, so it is allowed.
+  if (!str(o.candidate, MAX_CANDIDATE, 0)) return null;
+  const out: IceCandidate = { candidate: o.candidate };
+  if (o.sdpMid !== undefined) {
+    if (o.sdpMid !== null && !str(o.sdpMid, 64, 0)) return null;
+    out.sdpMid = o.sdpMid as string | null;
+  }
+  if (o.sdpMLineIndex !== undefined) {
+    const i = o.sdpMLineIndex;
+    if (i !== null && !(typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < 64)) return null;
+    out.sdpMLineIndex = i as number | null;
+  }
+  return out;
+}
+
+export function parseClientMsg(raw: string): ClientMsg | null {
+  const o = parseObj(raw);
+  if (!o) return null;
+  switch (o.t) {
+    case 'pair':
+      if (typeof o.pin !== 'string' || !/^\d{6}$/.test(o.pin)) return null;
+      if (!str(o.name, MAX_NAME) || isControl(o.name) || o.name.trim() === '') return null;
+      return { t: 'pair', pin: o.pin, name: o.name };
+    case 'auth':
+      if (!str(o.deviceId, MAX_ID) || !str(o.token, MAX_ID)) return null;
+      return { t: 'auth', deviceId: o.deviceId, token: o.token };
+    case 'answer':
+      if (!str(o.sdp, MAX_SDP)) return null;
+      return { t: 'answer', sdp: o.sdp };
+    case 'ice': {
+      const c = parseIce(o.candidate);
+      return c ? { t: 'ice', candidate: c } : null;
+    }
+    case 'leave':
+      return { t: 'leave' };
+    default:
+      return null;
+  }
+}
+
+export function parseHostMsg(raw: string): HostMsg | null {
+  const o = parseObj(raw);
+  if (!o) return null;
+  switch (o.t) {
+    case 'paired':
+      if (!str(o.deviceId, MAX_ID) || !str(o.token, MAX_ID)) return null;
+      return { t: 'paired', deviceId: o.deviceId, token: o.token };
+    case 'authed': {
+      const s = o.slot;
+      if (!(typeof s === 'number' && Number.isInteger(s) && s >= 1 && s <= 4)) return null;
+      return { t: 'authed', slot: s };
+    }
+    case 'denied':
+      if (!(DENY_REASONS as readonly unknown[]).includes(o.reason)) return null;
+      return { t: 'denied', reason: o.reason as DenyReason };
+    case 'offer':
+      if (!str(o.sdp, MAX_SDP)) return null;
+      return { t: 'offer', sdp: o.sdp };
+    case 'ice': {
+      const c = parseIce(o.candidate);
+      return c ? { t: 'ice', candidate: c } : null;
+    }
+    case 'kicked':
+      return { t: 'kicked' };
+    default:
+      return null;
+  }
+}
