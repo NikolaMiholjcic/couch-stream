@@ -1,0 +1,72 @@
+# Builds every installer on GitHub's own runners and attaches them to the release for the pushed tag.
+# Windows: host + laptop installers. macOS: laptop .dmg (Apple Silicon and Intel).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build, e.g. v0.2.0'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release if it does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Couch Stream ${TAG#v}" --notes-file .github/release-notes.md
+
+  windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run dist:host
+      - run: npm run dist:client:win
+      - name: Upload installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" apps/host/dist/*.exe apps/client/dist/*.exe --clobber --repo "$GITHUB_REPOSITORY"
+
+  mac:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # vigemclient is a Windows-only optional dependency; npm skips it when it cannot build.
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:client:mac
+      - name: Upload installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" apps/client/dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
