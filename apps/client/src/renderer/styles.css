@@ -72,3 +72,15 @@ body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 .local-players li:last-child { border-bottom: 0; }
 label.check { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); }
 label.check input { width: auto; margin: 0; display: inline; }
+.menu .card { max-height: 92vh; overflow-y: auto; }
+.buttons.tight { margin-top: 6px; align-items: center; }
+label.slider { display: grid; grid-template-columns: 140px 1fr 44px; align-items: center; gap: 8px; margin-top: 8px; color: var(--text); }
+label.slider input { margin: 0; padding: 0; accent-color: var(--accent); }
+label.slider output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+#aim-settings label.check { margin-top: 8px; }
+.keys-box { margin-top: 10px; }
+.keys-box summary { cursor: pointer; color: var(--accent); }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 8px 0; }
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.key-row button.key { padding: 3px 8px; font-size: 12px; min-width: 96px; background: #20242c; border-color: var(--line); }
+.key-row button.key.rebinding { border-color: var(--accent); background: #1f2b44; min-width: 0; white-space: normal; }

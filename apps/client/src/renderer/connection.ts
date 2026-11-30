@@ -1,4 +1,4 @@
-import { parseHostMsg, type ClientMsg, type DenyReason, type HostMsg, type IceCandidate } from '@couch/shared';
+import { parseHostMsg, type ClientMsg, type DenyReason, type HostMsg, type IceCandidate, type ViewMode } from '@couch/shared';
 
 export interface ConnectionEvents {
   onPaired(deviceId: string, token: string): void;
@@ -9,6 +9,8 @@ export interface ConnectionEvents {
   onKicked(): void;
   onStream(stream: MediaStream): void;
   onInputChannel(dc: RTCDataChannel): void;
+  /** The PC now sends only this part of the screen ('full' = all of it). */
+  onHostView(mode: ViewMode): void;
   /** The socket or the peer connection died without a deny/kick. The caller decides whether to retry. */
   onLost(): void;
 }
@@ -28,6 +30,8 @@ export class Connection {
     url: string,
     private readonly hello: ClientMsg,
     private readonly ev: ConnectionEvents,
+    /** 'lowest': ask WebRTC to show frames the moment they decode. */
+    private readonly lowLatency = true,
   ) {
     this.ws = new WebSocket(url);
     this.ws.onopen = () => this.send(this.hello);
@@ -55,7 +59,7 @@ export class Connection {
     this.pc?.close();
   }
 
-  private send(m: ClientMsg): void {
+  send(m: ClientMsg): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }
 
@@ -88,6 +92,8 @@ export class Connection {
       case 'kicked':
         this.end();
         return this.ev.onKicked();
+      case 'view':
+        return this.ev.onHostView(m.mode);
       case 'offer':
         return this.answer(m.sdp);
       case 'ice':
@@ -102,17 +108,20 @@ export class Connection {
     const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
     pc.ontrack = (e) => {
-      // Play frames as soon as they decode: no extra jitter buffering on a home network.
+      // Lowest-delay mode: play frames as soon as they decode, no extra jitter buffering. Smooth mode leaves
+      // Chromium's adaptive buffer alone so internet hiccups do not drop frames.
       const r = e.receiver as RTCRtpReceiver & { jitterBufferTarget?: number | null; playoutDelayHint?: number };
-      try {
-        r.jitterBufferTarget = 0;
-      } catch {
-        /* older Chromium */
-      }
-      try {
-        r.playoutDelayHint = 0;
-      } catch {
-        /* not supported */
+      if (this.lowLatency) {
+        try {
+          r.jitterBufferTarget = 0;
+        } catch {
+          /* older Chromium */
+        }
+        try {
+          r.playoutDelayHint = 0;
+        } catch {
+          /* not supported */
+        }
       }
       // The host sends audio and video as separate streams (no lip-sync delay). Play both in one element.
       if (!this.media) this.media = new MediaStream();

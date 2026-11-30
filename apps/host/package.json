@@ -1,14 +1,14 @@
 {
   "name": "@couch/host",
   "productName": "Couch Stream Host",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Couch Stream host (Windows)",
   "author": "Couch Stream",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node ../../scripts/build-kbm.mjs && electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview"
   },

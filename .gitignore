@@ -5,3 +5,4 @@ out/
 *.tsbuildinfo
 .env
 .claude/settings.local.json
+apps/host/resources/

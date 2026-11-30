@@ -14,10 +14,11 @@
     "typecheck": "tsc -b",
     "dev:host": "npm run dev -w @couch/host",
     "dev:client": "npm run dev -w @couch/client",
-    "dist:host": "npm run build -w @couch/host && electron-builder --win --projectDir apps/host --publish never",
+    "dist:host": "node scripts/build-kbm.mjs && npm run build -w @couch/host && electron-builder --win --projectDir apps/host --publish never",
     "dist:client:win": "npm run build -w @couch/client && electron-builder --win --projectDir apps/client --publish never",
     "dist:client:mac": "npm run build -w @couch/client && electron-builder --mac --projectDir apps/client --publish never",
-    "share:client": "node scripts/share-client.mjs"
+    "share:client": "node scripts/share-client.mjs",
+    "build:kbm": "node scripts/build-kbm.mjs --force"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

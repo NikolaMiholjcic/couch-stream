@@ -1,5 +1,6 @@
-import type { HostApi, HostState, PlayerInfo } from '../common/ipc';
-import { DEFAULT_BITRATE, PeerHub, getCaptureStream } from './stream';
+import { VIEW_MODES, type MouseAimSettings, type ViewMode } from '@couch/shared';
+import { PC_PLAYER_ID, type HostApi, type HostState, type PlayerInfo } from '../common/ipc';
+import { DEFAULT_BITRATE, PeerHub, canCrop, getCaptureStream, type PeerStats } from './stream';
 
 declare global {
   interface Window {
@@ -19,35 +20,64 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 }
 
+const VIEW_LABELS: Record<ViewMode, string> = {
+  full: 'Full screen',
+  left: 'Left half',
+  right: 'Right half',
+  top: 'Top half',
+  bottom: 'Bottom half',
+  tl: 'Top-left',
+  tr: 'Top-right',
+  bl: 'Bottom-left',
+  br: 'Bottom-right',
+};
+
 // ---------- capture ----------
 
 let streamPromise: Promise<MediaStream> | null = null;
 let captureError: string | null = null;
+let current: MediaStream | null = null;
 
 function getStream(): Promise<MediaStream> {
   if (!streamPromise) {
-    streamPromise = getCaptureStream()
+    const p: Promise<MediaStream> = getCaptureStream()
       .then((s) => {
         captureError = null;
+        current = s;
         attachPreview(s);
         const v = s.getVideoTracks()[0]?.getSettings();
         console.log(`[couch] capture ok: video ${v?.width}x${v?.height}@${v?.frameRate}, audio tracks ${s.getAudioTracks().length}`);
-        for (const t of s.getTracks()) {
-          t.onended = () => {
-            // The screen went away (resolution change, display unplugged). Recapture next time.
-            streamPromise = null;
+        const video = s.getVideoTracks()[0];
+        if (video) {
+          // The screen went away or changed (resolution change, virtual display toggled): capture again and
+          // move every laptop over without dropping them.
+          video.onended = () => {
+            if (streamPromise === p) void recapture();
           };
         }
         return s;
       })
       .catch((e: unknown) => {
-        streamPromise = null;
+        if (streamPromise === p) streamPromise = null;
         captureError = `Screen capture failed: ${(e as Error).message ?? e}`;
         render();
         throw e;
       });
+    streamPromise = p;
   }
   return streamPromise;
+}
+
+async function recapture(): Promise<void> {
+  const old = current;
+  streamPromise = null;
+  try {
+    const s = await getStream();
+    await hub.setStream(s);
+  } catch {
+    /* error shown in the window */
+  }
+  if (old && old !== current) for (const t of old.getTracks()) t.stop();
 }
 
 const hub = new PeerHub(api, getStream, () => render());
@@ -55,24 +85,42 @@ const hub = new PeerHub(api, getStream, () => render());
 api.onPeerOpen((id) => void hub.open(id).catch((e) => console.warn('[couch] peer open failed', e)));
 api.onPeerClose((id) => hub.close(id));
 api.onSignal((id, m) => void hub.signal(id, m));
+api.onRecapture(() => void recapture());
 
 // ---------- preview, audio meter, fps ----------
 
+let audioCtx: AudioContext | null = null;
 let audioLevel = 0;
+let previewFrames = 0;
+let previewFps = 0;
+
+function countFrames(v: HTMLVideoElement): void {
+  const tick = () => {
+    previewFrames++;
+    v.requestVideoFrameCallback(tick);
+  };
+  v.requestVideoFrameCallback(tick);
+}
+countFrames($<HTMLVideoElement>('preview'));
+
 function attachPreview(s: MediaStream): void {
   const v = $<HTMLVideoElement>('preview');
   v.srcObject = new MediaStream(s.getVideoTracks());
   void v.play().catch(() => {});
   const audio = s.getAudioTracks()[0];
   $('audio-status').textContent = audio ? 'System audio captured' : 'No audio track (check loopback capture)';
+  void audioCtx?.close();
+  audioCtx = null;
   if (!audio) return;
   const ctx = new AudioContext();
+  audioCtx = ctx;
   const an = ctx.createAnalyser();
   an.fftSize = 1024;
   ctx.createMediaStreamSource(new MediaStream([audio])).connect(an);
   const buf = new Float32Array(an.fftSize);
   const meter = $('meter-fill');
   const loop = () => {
+    if (audioCtx !== ctx) return;
     an.getFloatTimeDomainData(buf);
     let sum = 0;
     for (const x of buf) sum += x * x;
@@ -85,12 +133,36 @@ function attachPreview(s: MediaStream): void {
 }
 
 setInterval(() => {
-  void streamPromise?.then((s) => {
-    const t = s.getVideoTracks()[0];
-    const st = t?.getSettings();
-    $('capture-info').textContent = st ? `${st.width}×${st.height} @ ${Math.round(st.frameRate ?? 0)} fps` : '';
-  });
+  previewFps = previewFrames;
+  previewFrames = 0;
+  const st = current?.getVideoTracks()[0]?.getSettings();
+  $('capture-info').textContent = st ? `${st.width}×${st.height} · ${previewFps} fps captured` : '';
 }, 1000);
+
+// ---------- capture source ----------
+
+const sourceSel = $<HTMLSelectElement>('source');
+async function refreshSources(): Promise<void> {
+  const list = await api.listSources();
+  const want = last?.sourceKey ?? sourceSel.value;
+  const opts = list.map((s) => el('option', { value: s.key, textContent: s.label }));
+  if (want && !list.some((s) => s.key === want)) {
+    const label = want === 'screen:primary' ? 'Main screen' : want.startsWith('window:') ? `Window: ${want.slice(7)} (not open)` : 'Screen (not connected)';
+    opts.unshift(el('option', { value: want, textContent: label }));
+  }
+  sourceSel.replaceChildren(...opts);
+  if (want) sourceSel.value = want;
+}
+sourceSel.addEventListener('mousedown', () => void refreshSources());
+sourceSel.addEventListener('focus', () => void refreshSources());
+sourceSel.onchange = () => api.setSource(sourceSel.value);
+
+const cropBox = $<HTMLInputElement>('crop');
+cropBox.onchange = () => api.setCrop(cropBox.checked);
+if (!canCrop()) {
+  cropBox.disabled = true;
+  cropBox.title = 'Not supported by this version of the host';
+}
 
 // ---------- bitrate ----------
 
@@ -104,6 +176,38 @@ bitrateSel.onchange = () => {
   void hub.setBitrate(Number(bitrateSel.value));
 };
 
+// ---------- play on this PC ----------
+
+const playView = $<HTMLSelectElement>('play-view');
+playView.replaceChildren(...VIEW_MODES.map((m) => el('option', { value: m, textContent: VIEW_LABELS[m] })));
+playView.onchange = () => api.setPlay({ view: playView.value as ViewMode });
+$<HTMLSelectElement>('play-fit').onchange = (e) => api.setPlay({ fit: (e.target as HTMLSelectElement).value as 'contain' | 'stretch' });
+$<HTMLSelectElement>('play-display').onchange = (e) => {
+  const v = (e.target as HTMLSelectElement).value;
+  api.setPlay({ displayId: v === 'auto' ? null : Number(v) });
+};
+$('play-toggle').onclick = () => api.setPlay({ open: !last?.play.open });
+
+$<HTMLInputElement>('pc-player').onchange = (e) => api.setPcPlayer((e.target as HTMLInputElement).checked);
+
+function aimFromInputs(): MouseAimSettings {
+  return {
+    sensitivity: Number($<HTMLInputElement>('aim-sens').value),
+    antiDeadzone: Number($<HTMLInputElement>('aim-dz').value),
+    invertY: $<HTMLInputElement>('aim-invert').checked,
+  };
+}
+for (const id of ['aim-sens', 'aim-dz', 'aim-invert']) {
+  $(id).addEventListener(id === 'aim-invert' ? 'change' : 'input', () => {
+    renderAimOutputs(aimFromInputs());
+    api.setAim(aimFromInputs());
+  });
+}
+function renderAimOutputs(a: MouseAimSettings): void {
+  $('aim-sens-v').textContent = `${a.sensitivity.toFixed(1)}×`;
+  $('aim-dz-v').textContent = `${Math.round(a.antiDeadzone * 100)}%`;
+}
+
 // ---------- buttons ----------
 
 $('stop').onclick = () => {
@@ -112,12 +216,56 @@ $('stop').onclick = () => {
 };
 $('resume').onclick = () => api.resume();
 
+// ---------- per-laptop stats ----------
+
+const peerStats = new Map<string, PeerStats | null>();
+setInterval(async () => {
+  if (!last) return;
+  const ids = new Set(last.players.filter((p) => p.deviceId !== PC_PLAYER_ID).map((p) => p.deviceId));
+  for (const id of [...peerStats.keys()]) if (!ids.has(id)) peerStats.delete(id);
+  await Promise.all([...ids].map(async (id) => peerStats.set(id, await hub.stats(id))));
+  render();
+}, 1000);
+
+function statsText(id: string): { text: string; bad: boolean } | null {
+  const s = peerStats.get(id);
+  if (!s) return null;
+  const view = hub.sentView(id);
+  const parts = [
+    `${s.width}×${s.height}`,
+    `${s.fps} fps`,
+    `${s.mbps.toFixed(1)} Mbps`,
+    s.rttMs === null ? '' : `${Math.round(s.rttMs)} ms`,
+    s.loss > 0.005 ? `loss ${(s.loss * 100).toFixed(1)}%` : '',
+    view && view !== 'full' ? `sending ${VIEW_LABELS[view].toLowerCase()}` : '',
+    s.limit ? `held back by ${s.limit}` : '',
+    s.availableMbps !== null && s.limit === 'bandwidth' ? `upload ≈ ${s.availableMbps.toFixed(1)} Mbps` : '',
+  ].filter(Boolean);
+  return { text: parts.join(' · '), bad: s.fps < 45 || s.loss > 0.02 || s.limit === 'bandwidth' };
+}
+
 // ---------- render ----------
 
 let last: HostState | null = null;
+let sourcesLoaded = false;
 api.onState((s) => {
+  const first = !last;
   last = s;
   if (s.paused) hub.closeAll();
+  void hub.setCrop(s.crop);
+  if (first || !sourcesLoaded) {
+    sourcesLoaded = true;
+    void refreshSources();
+  } else if (sourceSel.value !== s.sourceKey && document.activeElement !== sourceSel) {
+    void refreshSources();
+  }
+  if (first) {
+    const a = s.pcPlayer.aim;
+    $<HTMLInputElement>('aim-sens').value = String(a.sensitivity);
+    $<HTMLInputElement>('aim-dz').value = String(a.antiDeadzone);
+    $<HTMLInputElement>('aim-invert').checked = a.invertY;
+    renderAimOutputs(a);
+  }
   render();
 });
 
@@ -125,6 +273,14 @@ function playerStatus(p: PlayerInfo): { text: string; cls: string } {
   if (!p.connected) return { text: 'Reconnecting…', cls: 'warn' };
   return { text: 'Connected', cls: 'ok' };
 }
+
+const PC_STATUS: Record<string, { text: string; cls: string }> = {
+  off: { text: 'Off', cls: '' },
+  starting: { text: 'Starting…', cls: '' },
+  armed: { text: 'Ready. Press F8 in the game to grab the keyboard and mouse.', cls: '' },
+  captured: { text: 'Playing: keyboard and mouse are the controller. F8 lets go.', cls: 'ok' },
+  error: { text: 'Error', cls: 'bad' },
+};
 
 function render(): void {
   const s = last;
@@ -144,28 +300,37 @@ function render(): void {
   );
   if (s.addresses.length === 0 && !s.tailscaleName) addrs.replaceChildren(el('li', { cls: 'muted', textContent: 'No network found' }));
 
-  const connected = s.players.filter((p) => p.connected).length;
+  const laptops = s.players.filter((p) => p.connected && p.deviceId !== PC_PLAYER_ID).length;
   const chip = $('status-chip');
-  chip.textContent = s.paused ? 'Paused' : connected ? `Streaming to ${connected}` : 'Waiting for laptops';
-  chip.className = `chip ${s.paused ? 'bad' : connected ? 'ok' : ''}`;
+  chip.textContent = s.paused ? 'Paused' : laptops ? `Streaming to ${laptops}` : 'Waiting for laptops';
+  chip.className = `chip ${s.paused ? 'bad' : laptops ? 'ok' : ''}`;
   $('paused-banner').hidden = !s.paused;
+  cropBox.checked = s.crop && canCrop();
 
   const slots = $('players');
   slots.replaceChildren(
     ...[1, 2, 3, 4].map((slot) => {
       const p = s.players.find((x) => x.slot === slot);
       if (!p) return el('li', { cls: 'slot empty' }, el('span', { cls: 'slot-n', textContent: `P${slot}` }), el('span', { cls: 'muted', textContent: 'Open' }));
+      const isPc = p.deviceId === PC_PLAYER_ID;
       const st = playerStatus(p);
       const pc = hub.pcs().get(p.deviceId);
-      const kick = el('button', { cls: 'ghost', textContent: 'Kick laptop', title: 'Disconnects this laptop and all its players', onclick: () => api.kick(p.deviceId) });
+      const kick = el('button', {
+        cls: 'ghost',
+        textContent: isPc ? 'Remove' : 'Kick laptop',
+        title: isPc ? 'Unplugs the PC keyboard/mouse controller' : 'Disconnects this laptop and all its players',
+        onclick: () => api.kick(p.deviceId),
+      });
+      const stats = !isPc && p.padIndex === 0 ? statsText(p.deviceId) : null;
       return el(
         'li',
         { cls: 'slot' },
         el('span', { cls: 'slot-n', textContent: `P${slot}` }),
         el('span', { cls: 'name', textContent: p.name }),
         el('span', { cls: `dot ${st.cls}`, textContent: st.text }),
-        el('span', { cls: 'muted small', textContent: pc ? `link: ${pc.connectionState}` : '' }),
+        el('span', { cls: 'muted small', textContent: pc && pc.connectionState !== 'connected' ? `link: ${pc.connectionState}` : '' }),
         kick,
+        ...(stats ? [el('span', { cls: `pstats small ${stats.bad ? 'bad' : 'muted'}`, textContent: stats.text })] : []),
       );
     }),
   );
@@ -185,6 +350,29 @@ function render(): void {
         )),
   );
 
+  // Play here
+  $('play-toggle').textContent = s.play.open ? 'Close Play here' : 'Open Play here';
+  if (document.activeElement !== playView) playView.value = s.play.view;
+  const fitSel = $<HTMLSelectElement>('play-fit');
+  if (document.activeElement !== fitSel) fitSel.value = s.play.fit;
+  const dispSel = $<HTMLSelectElement>('play-display');
+  if (document.activeElement !== dispSel) {
+    dispSel.replaceChildren(
+      el('option', { value: 'auto', textContent: 'Automatic (a monitor the game is not on)' }),
+      ...s.displays.map((d, i) => el('option', { value: String(d.id), textContent: `Screen ${i + 1}: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}` })),
+    );
+    dispSel.value = s.play.displayId === null || !s.displays.some((d) => d.id === s.play.displayId) ? 'auto' : String(s.play.displayId);
+  }
+
+  // PC keyboard/mouse player
+  $<HTMLInputElement>('pc-player').checked = s.pcPlayer.enabled;
+  const pcs = $('pc-status');
+  pcs.hidden = !s.pcPlayer.enabled && s.pcPlayer.status !== 'error';
+  const info = PC_STATUS[s.pcPlayer.status] ?? PC_STATUS.off!;
+  const why = s.pcPlayer.status === 'armed' && s.pcPlayer.detail === 'focus' ? ' (let go: another window came to the front)' : '';
+  pcs.textContent = s.pcPlayer.status === 'error' ? s.pcPlayer.detail : `${info.text}${why}`;
+  pcs.className = `status-line small ${info.cls}`;
+
   const errs = [...s.errors, ...(captureError ? [captureError] : [])];
   const errBox = $('errors');
   errBox.hidden = errs.length === 0;
@@ -192,5 +380,7 @@ function render(): void {
 }
 
 // Start capturing right away so the preview proves capture works before anyone connects.
-void getStream().catch(() => {});
+void getStream()
+  .then((s) => hub.setStream(s))
+  .catch(() => {});
 api.ready();

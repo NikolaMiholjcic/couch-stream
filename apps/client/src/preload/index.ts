@@ -9,6 +9,8 @@ const api: ClientApi = {
   trustCert: (address, hex) => ipcRenderer.invoke(IPC.trustCert, address, hex),
   toggleFullscreen: () => ipcRenderer.send(IPC.fullscreen),
   defaultName: () => ipcRenderer.invoke(IPC.defaultName),
+  getLatency: () => ipcRenderer.invoke(IPC.getLatency),
+  setLatency: (s) => ipcRenderer.invoke(IPC.setLatency, s),
 };
 
 contextBridge.exposeInMainWorld('client', api);

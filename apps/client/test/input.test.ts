@@ -1,40 +1,61 @@
-import { Btn, NEUTRAL, decodeInput } from '@couch/shared';
-import { DEFAULT_KEYMAP, KeyTracker, keysToPad, mappedKeys } from '../src/renderer/input/keyboard';
+import { Btn, NEUTRAL, SHOOTER_BINDINGS, bindingsToPad, decodeInput } from '@couch/shared';
+import { DEFAULT_CONTROLS, KeyTracker, WheelPulses, bindingsOf, parseControls, usesMouse } from '../src/renderer/input/keyboard';
+import { isHomeNetworkAddress, resolveLatency } from '../src/common/ipc';
 import { gamepadToPad, pickGamepad } from '../src/renderer/input/gamepad';
 import { InputSender } from '../src/renderer/input/sender';
 
 const keys = (...k: string[]) => new Set(k);
 
-describe('keyboard', () => {
-  test('W+D → lx 32767, ly 32767', () => {
-    expect(keysToPad(keys('KeyW', 'KeyD'), DEFAULT_KEYMAP)).toEqual({ ...NEUTRAL, lx: 32767, ly: 32767 });
-  });
-  test('S+A → down-left is negative', () => {
-    expect(keysToPad(keys('KeyS', 'KeyA'), DEFAULT_KEYMAP)).toEqual({ ...NEUTRAL, lx: -32767, ly: -32767 });
-  });
-  test('A and D together → lx 0', () => {
-    expect(keysToPad(keys('KeyA', 'KeyD'), DEFAULT_KEYMAP).lx).toBe(0);
-  });
-  test('Space+KeyZ → A pressed, lt 255', () => {
-    const p = keysToPad(keys('Space', 'KeyZ'), DEFAULT_KEYMAP);
-    expect(p.buttons).toBe(Btn.A);
-    expect(p.lt).toBe(255);
-  });
-  test('arrows drive the right stick, digits the d-pad', () => {
-    const p = keysToPad(keys('ArrowUp', 'ArrowLeft', 'Digit1', 'Digit4'), DEFAULT_KEYMAP);
-    expect(p).toEqual({ ...NEUTRAL, rx: -32767, ry: 32767, buttons: Btn.DPAD_UP | Btn.DPAD_RIGHT });
-  });
-  test('KeyTracker.clear() after down(KeyW) → keysToPad equals NEUTRAL (window blur)', () => {
+describe('keyboard and mouse', () => {
+  test('KeyTracker.clear() after down(KeyW) → neutral (window blur)', () => {
     const t = new KeyTracker();
     t.down('KeyW');
-    expect(keysToPad(t.pressed, DEFAULT_KEYMAP).ly).toBe(32767);
+    expect(bindingsToPad(t.pressed, SHOOTER_BINDINGS).ly).toBe(32767);
     t.clear();
-    expect(keysToPad(t.pressed, DEFAULT_KEYMAP)).toEqual(NEUTRAL);
+    expect(bindingsToPad(t.pressed, SHOOTER_BINDINGS)).toEqual(NEUTRAL);
   });
-  test('mappedKeys covers sticks, triggers and buttons', () => {
-    const m = mappedKeys(DEFAULT_KEYMAP);
-    for (const k of ['KeyW', 'ArrowDown', 'KeyZ', 'KeyX', 'Space', 'Tab', 'Digit3']) expect(m.has(k)).toBe(true);
-    expect(m.has('F1')).toBe(false);
+  test('wheel notch is a short press, a trackpad swipe only presses once', () => {
+    const w = new WheelPulses();
+    w.wheel(-3, 0);
+    w.wheel(-3, 16);
+    w.wheel(-3, 32);
+    const held = new Set<string>();
+    w.addHeld(held, 40);
+    expect([...held]).toEqual(['WheelUp']);
+    const later = new Set<string>();
+    w.addHeld(later, 200);
+    expect(later.size).toBe(0);
+  });
+  test('controls load with defaults and survive junk', () => {
+    expect(parseControls(null)).toEqual(DEFAULT_CONTROLS);
+    expect(parseControls('{bad json')).toEqual(DEFAULT_CONTROLS);
+    const c = parseControls(JSON.stringify({ layout: 'classic', custom: { KeyT: 'A', bad: 1 }, aim: { sensitivity: 2 } }));
+    expect(c.layout).toBe('classic');
+    expect(c.custom).toEqual({ KeyT: 'A' });
+    expect(c.aim.sensitivity).toBe(2);
+    expect(bindingsOf(c)).toEqual({ KeyT: 'A' });
+  });
+  test('shooter layout locks the mouse, keyboard-only does not', () => {
+    expect(usesMouse({ ...DEFAULT_CONTROLS, layout: 'shooter' })).toBe(true);
+    expect(usesMouse({ ...DEFAULT_CONTROLS, layout: 'classic' })).toBe(false);
+    expect(usesMouse({ ...DEFAULT_CONTROLS, layout: 'classic', custom: { Mouse0: 'RT' } })).toBe(true);
+  });
+});
+
+describe('connection mode', () => {
+  test('home addresses vs internet', () => {
+    expect(isHomeNetworkAddress('192.168.0.13')).toBe(true);
+    expect(isHomeNetworkAddress('10.0.0.5:47800')).toBe(true);
+    expect(isHomeNetworkAddress('pc.local')).toBe(true);
+    expect(isHomeNetworkAddress('127.0.0.1:47801')).toBe(true);
+    expect(isHomeNetworkAddress('100.118.136.101')).toBe(false);
+    expect(isHomeNetworkAddress('desktop-x.tail1234.ts.net')).toBe(false);
+    expect(isHomeNetworkAddress('[fd7a:115c:a1e0::1]')).toBe(false);
+  });
+  test('auto picks lowest at home, smooth otherwise', () => {
+    expect(resolveLatency('auto', true)).toBe('lowest');
+    expect(resolveLatency('auto', false)).toBe('smooth');
+    expect(resolveLatency('lowest', false)).toBe('lowest');
   });
 });
 

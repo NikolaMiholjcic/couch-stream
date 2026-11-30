@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; connect-src 'self' ws://localhost:*"
+    />
+    <title>Couch Stream Play here</title>
+    <link rel="stylesheet" href="./play.css" />
+  </head>
+  <body>
+    <div id="stage"><video id="video" muted playsinline></video></div>
+    <div id="status" class="status">Starting…</div>
+    <div id="toast" class="toast"></div>
+    <div id="menu" class="menu" hidden>
+      <div class="card">
+        <h1>Play here</h1>
+        <p class="muted">The game keeps your controller and keys. Press a key to choose:</p>
+        <ol id="views" class="views"></ol>
+        <p><kbd>S</kbd> <span id="fit-label"></span> · <kbd>D</kbd> next monitor · <kbd>X</kbd> close Play here · <kbd>F1</kbd>/<kbd>Esc</kbd> back to the game</p>
+        <p class="muted small"><kbd>F2</kbd> also cycles the view while playing.</p>
+      </div>
+    </div>
+    <script type="module" src="./play.ts"></script>
+  </body>
+</html>

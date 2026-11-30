@@ -1,49 +1,6 @@
-import { Btn, NEUTRAL, type PadState } from '@couch/shared';
+import { LAYOUTS, sanitizeAim, sanitizeBindings, type Bindings, type LayoutName, type MouseAimSettings } from '@couch/shared';
 
-interface StickKeys {
-  up: string;
-  down: string;
-  left: string;
-  right: string;
-}
-
-/** Keys are KeyboardEvent.code values (layout-independent physical keys). */
-export interface KeyMap {
-  buttons: Record<string, number>;
-  lt: string[];
-  rt: string[];
-  ls: StickKeys;
-  rs: StickKeys;
-}
-
-export const DEFAULT_KEYMAP: KeyMap = {
-  buttons: {
-    Space: Btn.A,
-    KeyC: Btn.B,
-    KeyR: Btn.X,
-    KeyF: Btn.Y,
-    KeyQ: Btn.LB,
-    KeyE: Btn.RB,
-    Enter: Btn.START,
-    Tab: Btn.BACK,
-    ShiftLeft: Btn.LS,
-    ControlLeft: Btn.RS,
-    Digit1: Btn.DPAD_UP,
-    Digit2: Btn.DPAD_DOWN,
-    Digit3: Btn.DPAD_LEFT,
-    Digit4: Btn.DPAD_RIGHT,
-  },
-  lt: ['KeyZ'],
-  rt: ['KeyX'],
-  ls: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD' },
-  rs: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
-};
-
-/** Every key code the map uses. The client swallows these so they never reach the page. */
-export function mappedKeys(map: KeyMap): Set<string> {
-  return new Set([...Object.keys(map.buttons), ...map.lt, ...map.rt, ...Object.values(map.ls), ...Object.values(map.rs)]);
-}
-
+/** Held keys and mouse buttons, by KeyboardEvent.code / "Mouse0".."Mouse4". */
 export class KeyTracker {
   private readonly set = new Set<string>();
   get pressed(): ReadonlySet<string> {
@@ -61,23 +18,66 @@ export class KeyTracker {
   }
 }
 
-const FULL = 32767;
+const WHEEL_PULSE_MS = 80;
+const WHEEL_GAP_MS = 140;
 
-function axis(pressed: ReadonlySet<string>, neg: string, pos: string): number {
-  return (pressed.has(pos) ? FULL : 0) - (pressed.has(neg) ? FULL : 0);
+/**
+ * The scroll wheel has no "up" event, so each notch becomes a short button press. Trackpads send a
+ * stream of wheel events per swipe; one press per WHEEL_GAP_MS keeps a swipe from spamming the button.
+ */
+export class WheelPulses {
+  private until = new Map<string, number>();
+  private lastAt = new Map<string, number>();
+
+  wheel(deltaY: number, now: number): void {
+    if (deltaY === 0) return;
+    const name = deltaY < 0 ? 'WheelUp' : 'WheelDown';
+    if (now - (this.lastAt.get(name) ?? -Infinity) < WHEEL_GAP_MS) return;
+    this.lastAt.set(name, now);
+    this.until.set(name, now + WHEEL_PULSE_MS);
+  }
+
+  /** Adds the wheel "buttons" held right now to `into`. */
+  addHeld(into: Set<string>, now: number): void {
+    for (const [name, t] of this.until) {
+      if (now < t) into.add(name);
+      else this.until.delete(name);
+    }
+  }
+
+  clear(): void {
+    this.until.clear();
+  }
 }
 
-export function keysToPad(pressed: ReadonlySet<string>, map: KeyMap): PadState {
-  if (pressed.size === 0) return { ...NEUTRAL };
-  let buttons = 0;
-  for (const [code, bit] of Object.entries(map.buttons)) if (pressed.has(code)) buttons |= bit;
-  return {
-    buttons,
-    lt: map.lt.some((k) => pressed.has(k)) ? 255 : 0,
-    rt: map.rt.some((k) => pressed.has(k)) ? 255 : 0,
-    lx: axis(pressed, map.ls.left, map.ls.right),
-    ly: axis(pressed, map.ls.down, map.ls.up),
-    rx: axis(pressed, map.rs.left, map.rs.right),
-    ry: axis(pressed, map.rs.down, map.rs.up),
-  };
+export interface ControlsConfig {
+  layout: LayoutName;
+  /** null = the layout's own bindings. */
+  custom: Bindings | null;
+  aim: MouseAimSettings;
+}
+
+export const DEFAULT_CONTROLS: ControlsConfig = { layout: 'shooter', custom: null, aim: sanitizeAim(null) };
+
+export function bindingsOf(c: ControlsConfig): Bindings {
+  return c.custom ?? LAYOUTS[c.layout];
+}
+
+/** Mouse aiming needs the pointer locked; only lock it for layouts that use the mouse. */
+export function usesMouse(c: ControlsConfig): boolean {
+  return c.layout === 'shooter' || Object.keys(bindingsOf(c)).some((k) => k.startsWith('Mouse') || k.startsWith('Wheel'));
+}
+
+export function parseControls(raw: string | null): ControlsConfig {
+  if (!raw) return { ...DEFAULT_CONTROLS };
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      layout: o.layout === 'classic' ? 'classic' : 'shooter',
+      custom: sanitizeBindings(o.custom),
+      aim: sanitizeAim(o.aim),
+    };
+  } catch {
+    return { ...DEFAULT_CONTROLS };
+  }
 }
