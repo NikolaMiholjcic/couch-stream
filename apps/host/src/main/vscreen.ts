@@ -246,12 +246,19 @@ export class VirtualScreen {
       this.info = { ...this.info, busy: 'Installing: click Yes, then Install, in the Windows prompts on this PC…' };
       this.onChange();
       const ps = `Start-Process -FilePath '${file.replace(/'/g, "''")}' -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART' -Verb RunAs -Wait`;
-      await new Promise<void>((resolve, reject) => {
-        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15 * 60_000 }, (err, _out, stderr) => {
-          if (err) return reject(new Error(/canceled by the user/i.test(String(stderr)) ? 'The install was cancelled.' : 'The install did not finish.'));
-          resolve();
+      // Windows' "Would you like to install this device software?" box tends to open behind other windows and
+      // wait there forever: keep bringing it to the front until the install ends (the person still clicks it).
+      const raise = setInterval(() => void this.helper.run(['raise', 'Windows Security'], 3000).catch(() => {}), 3000);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15 * 60_000 }, (err, _out, stderr) => {
+            if (err) return reject(new Error(/canceled by the user/i.test(String(stderr)) ? 'The install was cancelled.' : 'The install did not finish.'));
+            resolve();
+          });
         });
-      });
+      } finally {
+        clearInterval(raise);
+      }
       if (!(await findVddDir())) throw new Error('The driver did not install.');
     });
   }

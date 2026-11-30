@@ -66,6 +66,7 @@ static class CouchHelper {
         case "vdd": return args.Length >= 2 ? Vdd(string.Join(" ", args, 1, args.Length - 1)) : Usage();
         case "procs": return args.Length >= 2 ? Procs(args) : Usage();
         case "close": return args.Length == 3 ? Close(args[1], args[2] == "1") : Usage();
+        case "raise": return args.Length == 2 ? Raise(args[1]) : Usage();
         default: return Usage();
       }
     } catch (Exception e) {
@@ -259,6 +260,34 @@ static class CouchHelper {
         }
       }
     }
+    return 0;
+  }
+
+  delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+  // Brings visible windows with exactly this title to the front (only moves them; never clicks anything).
+  // Used while the driver installs: Windows' "install this device software?" box likes to hide behind other windows.
+  static int Raise(string title) {
+    int count = 0;
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var sb = new StringBuilder(256);
+      GetWindowText(h, sb, sb.Capacity);
+      if (sb.ToString() != title) return true;
+      ShowWindow(h, 9); // SW_RESTORE
+      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x43); // topmost, no move/size, show
+      SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x43); // back to normal, stays in front
+      SetForegroundWindow(h);
+      count++;
+      return true;
+    }, IntPtr.Zero);
+    Console.WriteLine(count);
     return 0;
   }
 
