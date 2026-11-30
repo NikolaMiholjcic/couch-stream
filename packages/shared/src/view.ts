@@ -72,3 +72,27 @@ export function videoLayout(
     height: r2(videoH * sy),
   };
 }
+
+/** Rounds down to an even number: 4:2:0 video can only be cropped on even pixel boundaries. */
+const even = (v: number): number => Math.max(0, Math.floor(v / 2) * 2);
+
+/** Pixel rectangle of a view inside a videoW x videoH frame, on even boundaries (for VideoFrame.visibleRect). */
+export function cropRect(mode: ViewMode, videoW: number, videoH: number): Region {
+  const { x, y, w, h } = REGIONS[mode];
+  const left = even(x * videoW);
+  const top = even(y * videoH);
+  return {
+    x: left,
+    y: top,
+    w: Math.max(2, Math.min(even(w * videoW), even(videoW - left))),
+    h: Math.max(2, Math.min(even(h * videoH), even(videoH - top))),
+  };
+}
+
+/**
+ * Which part of the *received* video the laptop should show. When the PC already cuts the picture to this
+ * laptop's view (hostCrop), the whole received frame is shown. Old hosts never cut (hostCrop null).
+ */
+export function displayRegion(viewMode: ViewMode, hostCrop: ViewMode | null): ViewMode {
+  return hostCrop && hostCrop !== 'full' ? 'full' : viewMode;
+}

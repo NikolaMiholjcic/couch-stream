@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <div id="hint" class="hint"><span id="slot"></span> · <kbd>F1</kbd> menu · <kbd>F2</kbd> next view · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
+      <div id="hint" class="hint"><span id="slot"></span> · click to aim with the mouse · <kbd>F1</kbd> menu · <kbd>F2</kbd> next view · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
 
       <div id="stats" class="stats" hidden></div>
       <div id="toast" class="toast"></div>
@@ -65,11 +65,31 @@
             <button id="remove-player" class="ghost">Remove last player</button>
           </div>
           <h2>Controls</h2>
-          <p class="muted small">
-            Left stick <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · right stick arrows · A <kbd>Space</kbd> · B <kbd>C</kbd> · X <kbd>R</kbd> · Y <kbd>F</kbd> ·
-            LB/RB <kbd>Q</kbd>/<kbd>E</kbd> · LT/RT <kbd>Z</kbd>/<kbd>X</kbd> · Start <kbd>Enter</kbd> · Back <kbd>Tab</kbd> · d-pad <kbd>1</kbd>–<kbd>4</kbd>.
-            A controller plugged into this laptop works too.
-          </p>
+          <div class="buttons tight">
+            <button id="layout-shooter" class="seg">Shooter: mouse aims</button>
+            <button id="layout-classic" class="seg">Keyboard only</button>
+            <span id="layout-custom" class="muted small" hidden>(your own keys)</span>
+          </div>
+          <div id="aim-settings">
+            <label class="slider"><span>Mouse sensitivity</span><input type="range" id="aim-sens" min="0.2" max="4" step="0.1" /><output id="aim-sens-v"></output></label>
+            <label class="slider" title="Games ignore small stick moves. Raise this if slow mouse moves do nothing."><span>Game dead zone</span><input type="range" id="aim-dz" min="0" max="0.45" step="0.01" /><output id="aim-dz-v"></output></label>
+            <label class="check"><input type="checkbox" id="aim-invert" /> Invert mouse Y</label>
+            <p class="muted small">Click the game to aim with the mouse or trackpad. <kbd>F1</kbd> frees the pointer.</p>
+          </div>
+          <details class="keys-box">
+            <summary>Change keys</summary>
+            <p class="muted small">Click a control, then press a key (or click the box with a mouse button, or scroll). <kbd>Backspace</kbd> clears it, <kbd>Esc</kbd> cancels.</p>
+            <div id="keys" class="keys"></div>
+            <button id="keys-reset" class="ghost">Reset to the layout's keys</button>
+          </details>
+          <p class="muted small">A controller plugged into this laptop works too.</p>
+          <h2>Connection</h2>
+          <div class="buttons tight">
+            <button id="lat-auto" class="seg">Auto</button>
+            <button id="lat-lowest" class="seg">Lowest delay (home Wi-Fi)</button>
+            <button id="lat-smooth" class="seg">Smooth (internet)</button>
+          </div>
+          <p id="lat-hint" class="muted small"></p>
           <div class="buttons">
             <button id="menu-fullscreen">Fullscreen</button>
             <button id="menu-forget" class="ghost">Forget this PC</button>

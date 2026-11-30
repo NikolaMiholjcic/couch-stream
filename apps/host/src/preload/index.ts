@@ -15,6 +15,13 @@ const api: HostApi = {
   stopEverything: () => ipcRenderer.send(IPC.stop),
   resume: () => ipcRenderer.send(IPC.resume),
   ready: () => ipcRenderer.send(IPC.ready),
+  listSources: () => ipcRenderer.invoke(IPC.listSources),
+  setSource: (key) => ipcRenderer.send(IPC.setSource, key),
+  onRecapture: (cb) => void ipcRenderer.on(IPC.recapture, () => cb()),
+  setPlay: (p) => ipcRenderer.send(IPC.setPlay, p),
+  setPcPlayer: (on) => ipcRenderer.send(IPC.setPcPlayer, on),
+  setAim: (aim) => ipcRenderer.send(IPC.setAim, aim),
+  setCrop: (on) => ipcRenderer.send(IPC.setCrop, on),
 };
 
 contextBridge.exposeInMainWorld('host', api);

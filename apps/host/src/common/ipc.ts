@@ -1,6 +1,6 @@
-import type { ClientMsg, HostMsg } from '@couch/shared';
+import type { ClientMsg, HostMsg, MouseAimSettings, ViewMode } from '@couch/shared';
 
-/** Types shared by the host main process, preload and renderer. No Node or DOM imports here. */
+/** Types shared by the host main process, preloads and renderers. No Node or DOM imports here. */
 
 export interface PlayerInfo {
   deviceId: string;
@@ -25,6 +25,44 @@ export interface HostAddress {
   tailscale: boolean;
 }
 
+/** Something the host can capture: a whole screen (real or virtual) or one window. */
+export interface CaptureSourceInfo {
+  /** "screen:<displayId>" or "window:<title>" — stable across restarts, unlike Electron's source ids. */
+  key: string;
+  label: string;
+  kind: 'screen' | 'window';
+}
+
+export interface DisplayInfo {
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  primary: boolean;
+}
+
+export type Fit = 'contain' | 'stretch';
+
+export interface PlayState {
+  open: boolean;
+  view: ViewMode;
+  fit: Fit;
+  /** Monitor the Play here window covers. null = the first monitor that is not being captured. */
+  displayId: number | null;
+  menu: boolean;
+}
+
+export type PcPlayerStatus = 'off' | 'starting' | 'armed' | 'captured' | 'error';
+
+export interface PcPlayerState {
+  enabled: boolean;
+  status: PcPlayerStatus;
+  detail: string;
+  aim: MouseAimSettings;
+}
+
+export const PC_PLAYER_ID = 'this-pc';
+
 export interface HostState {
   pin: string;
   pinLocked: boolean;
@@ -36,6 +74,12 @@ export interface HostState {
   paired: PairedDevice[];
   paused: boolean;
   errors: string[];
+  sourceKey: string;
+  displays: DisplayInfo[];
+  play: PlayState;
+  pcPlayer: PcPlayerState;
+  /** Send each laptop only the part of the screen it shows. */
+  crop: boolean;
 }
 
 export interface HostApi {
@@ -53,6 +97,21 @@ export interface HostApi {
   resume(): void;
   /** Asks main to push the current state (renderer just loaded). */
   ready(): void;
+  listSources(): Promise<CaptureSourceInfo[]>;
+  setSource(key: string): void;
+  /** Main asks the renderer to capture again (the source changed). */
+  onRecapture(cb: () => void): void;
+  setPlay(p: Partial<Pick<PlayState, 'open' | 'view' | 'fit' | 'displayId'>>): void;
+  setPcPlayer(enabled: boolean): void;
+  setAim(aim: MouseAimSettings): void;
+  setCrop(on: boolean): void;
+}
+
+/** The Play here window's API: it only shows the picture. */
+export interface PlayApi {
+  onState(cb: (p: PlayState) => void): void;
+  onRecapture(cb: () => void): void;
+  ready(): void;
 }
 
 export const IPC = {
@@ -68,4 +127,13 @@ export const IPC = {
   stop: 'couch:stop',
   resume: 'couch:resume',
   ready: 'couch:ready',
+  listSources: 'couch:list-sources',
+  setSource: 'couch:set-source',
+  recapture: 'couch:recapture',
+  setPlay: 'couch:set-play',
+  playState: 'couch:play-state',
+  playReady: 'couch:play-ready',
+  setPcPlayer: 'couch:set-pc-player',
+  setAim: 'couch:set-aim',
+  setCrop: 'couch:set-crop',
 } as const;

@@ -1,3 +1,5 @@
+import { isViewMode, type ViewMode } from './view';
+
 export interface IceCandidate {
   candidate: string;
   sdpMid?: string | null;
@@ -9,7 +11,9 @@ export type ClientMsg =
   | { t: 'auth'; deviceId: string; token: string }
   | { t: 'answer'; sdp: string }
   | { t: 'ice'; candidate: IceCandidate }
-  | { t: 'leave' };
+  | { t: 'leave' }
+  /** The part of the screen this laptop shows. The host may then send only that part. */
+  | { t: 'view'; mode: ViewMode };
 
 export type DenyReason = 'bad-pin' | 'locked' | 'unknown-device' | 'full' | 'paused';
 export const DENY_REASONS: readonly DenyReason[] = ['bad-pin', 'locked', 'unknown-device', 'full', 'paused'];
@@ -22,7 +26,9 @@ export type HostMsg =
   | { t: 'denied'; reason: DenyReason }
   | { t: 'offer'; sdp: string }
   | { t: 'ice'; candidate: IceCandidate }
-  | { t: 'kicked' };
+  | { t: 'kicked' }
+  /** The host now sends only this part of the screen to this laptop ('full' = the whole screen). */
+  | { t: 'view'; mode: ViewMode };
 
 export const MAX_RAW_MSG = 32_768;
 const MAX_SDP = 20_000;
@@ -93,6 +99,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     }
     case 'leave':
       return { t: 'leave' };
+    case 'view':
+      return isViewMode(o.mode) ? { t: 'view', mode: o.mode } : null;
     default:
       return null;
   }
@@ -128,6 +136,8 @@ export function parseHostMsg(raw: string): HostMsg | null {
     }
     case 'kicked':
       return { t: 'kicked' };
+    case 'view':
+      return isViewMode(o.mode) ? { t: 'view', mode: o.mode } : null;
     default:
       return null;
   }

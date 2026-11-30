@@ -12,7 +12,7 @@ export default defineConfig({
     build: {
       externalizeDeps: { exclude: ['@couch/shared'] },
       rollupOptions: {
-        input: { index: 'src/preload/index.ts' },
+        input: { index: 'src/preload/index.ts', play: 'src/preload/play.ts' },
         // Sandboxed preloads must be CommonJS.
         output: { format: 'cjs', entryFileNames: '[name].cjs' },
       },
@@ -21,7 +21,7 @@ export default defineConfig({
   renderer: {
     root: 'src/renderer',
     build: {
-      rollupOptions: { input: { index: 'src/renderer/index.html' } },
+      rollupOptions: { input: { index: 'src/renderer/index.html', play: 'src/renderer/play.html' } },
     },
   },
 });

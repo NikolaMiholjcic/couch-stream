@@ -9,6 +9,10 @@ files:
 asarUnpack:
   - '**/*.node'
   - '**/*.dll'
+# The PC keyboard/mouse helper (built by scripts/build-kbm.mjs) runs as its own process.
+extraResources:
+  - from: resources/couch-kbm.exe
+    to: couch-kbm.exe
 npmRebuild: false
 win:
   target: nsis

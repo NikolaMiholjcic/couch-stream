@@ -18,3 +18,20 @@ test('9 modes, regions inside the unit square', () => {
     expect(r.y + r.h).toBeLessThanOrEqual(1);
   }
 });
+
+import { cropRect, displayRegion } from '../src/index';
+test('cropRect halves of 1920x2160 are 1920x1080', () => {
+  expect(cropRect('top', 1920, 2160)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+  expect(cropRect('bottom', 1920, 2160)).toEqual({ x: 0, y: 1080, w: 1920, h: 1080 });
+});
+test('cropRect stays on even pixels for odd sizes', () => {
+  const r = cropRect('right', 1366, 767);
+  for (const v of Object.values(r)) expect(v % 2).toBe(0);
+  expect(r.x + r.w).toBeLessThanOrEqual(1366);
+  expect(r.y + r.h).toBeLessThanOrEqual(767);
+});
+test('displayRegion shows the whole frame once the host crops', () => {
+  expect(displayRegion('top', 'top')).toBe('full');
+  expect(displayRegion('top', null)).toBe('top');
+  expect(displayRegion('top', 'full')).toBe('top');
+});

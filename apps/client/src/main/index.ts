@@ -1,20 +1,73 @@
 import { app, BrowserWindow, ipcMain, safeStorage, session, type IpcMainInvokeEvent } from 'electron';
 import { X509Certificate } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { hostname as osHostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { normalizeHex } from '@couch/shared';
-import { IPC, parseAddress, type HostRecord, type ProbeResult } from '../common/ipc';
+import {
+  IPC,
+  isHomeNetworkAddress,
+  parseAddress,
+  resolveLatency,
+  type HostRecord,
+  type LatencyMode,
+  type LatencySetting,
+  type ProbeResult,
+} from '../common/ipc';
 import { ClientStore, type Cipher } from './store';
 
+// Dev aids (never set in normal use): separate data folder, DevTools port for scripted checks.
+if (!app.isPackaged && process.env.COUCH_DATA_DIR) app.setPath('userData', process.env.COUCH_DATA_DIR);
+if (!app.isPackaged && process.env.COUCH_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.COUCH_DEBUG_PORT);
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
-// Zero playout delay puts libwebrtc on its low-latency path: frames render as soon as they decode,
-// instead of waiting in the ~40 ms jitter buffer Chromium keeps by default.
-if (process.env.COUCH_NO_ZERO_DELAY !== '1') {
+
+// ---------- latency mode (fixed for the whole run: Chromium reads field trials at start-up) ----------
+
+interface ClientSettings {
+  latency: LatencySetting;
+  /** Was the last PC address on the home network? Decides 'auto'. */
+  lastAddressHome: boolean;
+}
+const settingsFile = join(app.getPath('userData'), 'settings.json');
+function readSettings(): ClientSettings {
+  try {
+    const o = JSON.parse(readFileSync(settingsFile, 'utf8')) as Partial<ClientSettings>;
+    return {
+      latency: o.latency === 'lowest' || o.latency === 'smooth' ? o.latency : 'auto',
+      lastAddressHome: o.lastAddressHome !== false,
+    };
+  } catch {
+    return { latency: 'auto', lastAddressHome: true };
+  }
+}
+function writeSettings(s: ClientSettings): void {
+  try {
+    writeFileSync(settingsFile, JSON.stringify(s, null, 2));
+  } catch {
+    /* not fatal */
+  }
+}
+let settings = readSettings();
+const activeLatency: LatencyMode = process.env.COUCH_NO_ZERO_DELAY === '1' ? 'smooth' : resolveLatency(settings.latency, settings.lastAddressHome);
+// Zero playout delay puts libwebrtc on its low-latency path: frames render as soon as they decode. Great on
+// home Wi-Fi; over the internet, bursts of late packets make it drop frames, so 'smooth' keeps Chromium's
+// small adaptive buffer instead.
+if (activeLatency === 'lowest') {
   app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/');
+}
+let relaunching = false;
+function relaunchIfModeChanged(): void {
+  if (relaunching || process.env.COUCH_NO_ZERO_DELAY === '1') return;
+  if (resolveLatency(settings.latency, settings.lastAddressHome) === activeLatency) return;
+  relaunching = true;
+  setTimeout(() => {
+    app.relaunch();
+    app.exit(0);
+  }, 300);
 }
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -56,7 +109,8 @@ async function main(): Promise<void> {
     }
     callback(got === expected ? 0 : -2);
   });
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
+  // Only mouse lock (for mouse aiming) is allowed; no camera, microphone, notifications or anything else.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'pointerLock'));
 
   const win = new BrowserWindow({
     width: 1280,
@@ -86,6 +140,20 @@ async function main(): Promise<void> {
     if (!fromWin(e)) return;
     store.set(r);
     pin(r.address, r.certSha256Hex);
+    const home = isHomeNetworkAddress(r.address);
+    if (home !== settings.lastAddressHome) {
+      settings = { ...settings, lastAddressHome: home };
+      writeSettings(settings);
+      // First pairing with a PC over the internet: restart once in smooth mode (it reconnects by itself).
+      relaunchIfModeChanged();
+    }
+  });
+  ipcMain.handle(IPC.getLatency, (e) => (fromWin(e) ? { setting: settings.latency, active: activeLatency } : null));
+  ipcMain.handle(IPC.setLatency, (e, v: unknown) => {
+    if (!fromWin(e) || (v !== 'auto' && v !== 'lowest' && v !== 'smooth')) return;
+    settings = { ...settings, latency: v };
+    writeSettings(settings);
+    relaunchIfModeChanged();
   });
   ipcMain.handle(IPC.clearRecord, (e) => {
     if (!fromWin(e)) return;

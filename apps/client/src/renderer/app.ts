@@ -1,7 +1,26 @@
-import { NEUTRAL, VIEW_MODES, regionOf, shortCode, videoLayout, type ClientMsg, type DenyReason, type ViewMode } from '@couch/shared';
-import { authority, parseAddress, type ClientApi, type Fit, type HostRecord } from '../common/ipc';
+import {
+  MouseStick,
+  NEUTRAL,
+  PAD_TARGETS,
+  TARGET_LABELS,
+  VIEW_MODES,
+  bindingsToPad,
+  displayRegion,
+  inputLabel,
+  inputsFor,
+  rebind,
+  regionOf,
+  shortCode,
+  videoLayout,
+  type ClientMsg,
+  type DenyReason,
+  type LayoutName,
+  type PadTarget,
+  type ViewMode,
+} from '@couch/shared';
+import { authority, parseAddress, type ClientApi, type Fit, type HostRecord, type LatencyInfo, type LatencySetting } from '../common/ipc';
 import { Connection } from './connection';
-import { DEFAULT_KEYMAP, KeyTracker, keysToPad, mappedKeys } from './input/keyboard';
+import { KeyTracker, WheelPulses, bindingsOf, parseControls, usesMouse } from './input/keyboard';
 import { gamepadToPad } from './input/gamepad';
 import { PadAssigner } from './input/assign';
 import { InputSender } from './input/sender';
@@ -17,7 +36,6 @@ const api = window.client;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const RETRY_MS = 2000;
 const PASSTHROUGH_KEYS = new Set(['F1', 'F2', 'F3', 'F11']);
-const GAME_KEYS = mappedKeys(DEFAULT_KEYMAP);
 
 type Screen = 'connect' | 'confirm' | 'play';
 
@@ -33,6 +51,14 @@ let statsOpen = false;
 let stopped = false;
 /** PC player slot for each local player, as last reported by the host. */
 let pcSlots: number[] = [];
+/** The part of the screen the PC actually sends us (null: an older host that always sends everything). */
+let hostCrop: ViewMode | null = null;
+let controls = parseControls(localStorage.getItem('controls'));
+const stick = new MouseStick(controls.aim);
+const wheel = new WheelPulses();
+let latency: LatencyInfo | null = null;
+/** Controls list: the pad target waiting for a key or click. */
+let rebindTarget: PadTarget | null = null;
 const assigner = new PadAssigner(localStorage.getItem('keyboardSeparate') === '1');
 
 const tracker = new KeyTracker();
@@ -120,6 +146,7 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
   conn?.close();
   dc = null;
   pcSlots = [];
+  hostCrop = null;
   sender.reset();
   stats.reset();
   show('play');
@@ -137,6 +164,13 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
       pcSlots = [slot];
       renderSlots();
       overlay('Waiting for video…');
+      // Tell the PC what we show, so it can send only that part.
+      c.send({ t: 'view', mode: viewMode });
+    },
+    onHostView: (mode) => {
+      hostCrop = mode;
+      layout();
+      if (menuOpen) renderMenu();
     },
     onSlots: (slots) => {
       pcSlots = slots;
@@ -167,7 +201,7 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
       if (conn !== c) return;
       scheduleRetry();
     },
-  });
+  }, latency?.active !== 'smooth');
   conn = c;
 }
 
@@ -227,7 +261,7 @@ window.addEventListener('beforeunload', () => conn?.close(true));
 function layout(): void {
   const v = $<HTMLVideoElement>('video');
   const stage = $('stage');
-  const box = videoLayout(viewMode, v.videoWidth, v.videoHeight, stage.clientWidth, stage.clientHeight, fit);
+  const box = videoLayout(displayRegion(viewMode, hostCrop), v.videoWidth, v.videoHeight, stage.clientWidth, stage.clientHeight, fit);
   v.style.left = `${box.left}px`;
   v.style.top = `${box.top}px`;
   v.style.width = `${box.width}px`;
@@ -238,6 +272,7 @@ $('video').addEventListener('resize', layout);
 $('video').addEventListener('loadedmetadata', layout);
 
 function setView(mode: ViewMode, f: Fit = fit): void {
+  if (mode !== viewMode) conn?.send({ t: 'view', mode });
   viewMode = mode;
   fit = f;
   layout();
@@ -279,6 +314,7 @@ function renderMenu(): void {
     }),
   );
   renderPlayers();
+  renderControls();
   $('fit-contain').classList.toggle('active', fit === 'contain');
   $('fit-stretch').classList.toggle('active', fit === 'stretch');
 }
@@ -286,8 +322,10 @@ function renderMenu(): void {
 function setMenu(open: boolean): void {
   menuOpen = open;
   $('menu').hidden = !open;
-  if (open) document.body.classList.remove('hide-cursor');
+  rebindTarget = null;
   if (open) {
+    document.body.classList.remove('hide-cursor');
+    if (document.pointerLockElement) document.exitPointerLock();
     tracker.clear();
     renderMenu();
   }
@@ -303,6 +341,8 @@ setInterval(async () => {
   if (!statsOpen || !conn?.peer) return;
   try {
     const lines = await stats.read(conn.peer);
+    lines.push({ label: 'Mode', value: latency?.active === 'smooth' ? 'Smooth (internet)' : 'Lowest delay' });
+    lines.push({ label: 'PC sends', value: hostCrop === null ? 'whole screen (old host)' : hostCrop === 'full' ? 'whole screen' : VIEW_LABELS[hostCrop].toLowerCase() });
     $('stats').replaceChildren(
       ...lines.map((l) => {
         const row = document.createElement('div');
@@ -331,6 +371,13 @@ function showHint(): void {
 
 window.addEventListener('keydown', (e) => {
   if (screen !== 'play') return;
+  if (rebindTarget) {
+    e.preventDefault();
+    if (e.code === 'Escape') return finishRebind(null);
+    if (e.code === 'Backspace') return finishRebind('');
+    if (PASSTHROUGH_KEYS.has(e.code)) return;
+    return finishRebind(e.code);
+  }
   if (e.code === 'F1') {
     e.preventDefault();
     return setMenu(!menuOpen);
@@ -358,16 +405,74 @@ window.addEventListener('keydown', (e) => {
   }
   if (PASSTHROUGH_KEYS.has(e.code)) return;
   e.preventDefault();
-  if (GAME_KEYS.has(e.code)) tracker.down(e.code);
+  if (!e.repeat) tracker.down(e.code);
 });
 window.addEventListener('keyup', (e) => {
   tracker.up(e.code);
   if (screen === 'play' && !PASSTHROUGH_KEYS.has(e.code)) e.preventDefault();
 });
 // Focus loss (alt-tab, a notification) never delivers keyup: release everything.
-window.addEventListener('blur', () => tracker.clear());
+window.addEventListener('blur', () => {
+  tracker.clear();
+  wheel.clear();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) tracker.clear();
+});
+
+// ---------------- mouse: aim (right stick), buttons, wheel ----------------
+
+const stage = $('stage');
+const pointerLocked = () => document.pointerLockElement === stage;
+
+function lockPointer(): void {
+  const p = stage.requestPointerLock({ unadjustedMovement: true }) as unknown as Promise<void> | undefined;
+  // Raw (unaccelerated) movement is not available everywhere; fall back to normal pointer lock.
+  p?.catch?.(() => stage.requestPointerLock());
+}
+
+window.addEventListener('mousedown', (e) => {
+  if (screen !== 'play') return;
+  if (rebindTarget) {
+    const waiting = (e.target as HTMLElement).closest('.rebinding');
+    e.preventDefault();
+    return finishRebind(waiting ? `Mouse${e.button}` : null);
+  }
+  if (menuOpen) return;
+  if (pointerLocked()) {
+    e.preventDefault();
+    tracker.down(`Mouse${e.button}`);
+  } else if (usesMouse(controls) && stage.contains(e.target as Node)) {
+    lockPointer();
+  }
+});
+window.addEventListener('mouseup', (e) => tracker.up(`Mouse${e.button}`));
+window.addEventListener('contextmenu', (e) => {
+  if (screen === 'play') e.preventDefault();
+});
+window.addEventListener('mousemove', (e) => {
+  if (pointerLocked() && !menuOpen) stick.move(e.movementX, e.movementY);
+});
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (rebindTarget && e.deltaY !== 0) {
+      const waiting = (e.target as HTMLElement).closest('.rebinding');
+      if (waiting) return finishRebind(e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
+    }
+    if (pointerLocked() && !menuOpen) wheel.wheel(e.deltaY, performance.now());
+  },
+  { passive: true },
+);
+document.addEventListener('pointerlockchange', () => {
+  if (pointerLocked()) {
+    document.body.classList.add('hide-cursor');
+    return;
+  }
+  for (const k of [...tracker.pressed]) if (k.startsWith('Mouse')) tracker.up(k);
+  wheel.clear();
+  stick.reset();
+  if (screen === 'play' && !menuOpen && usesMouse(controls)) toast('Click the game to aim with the mouse');
 });
 
 const connectedPads = (): Gamepad[] => [...navigator.getGamepads()].filter((g): g is Gamepad => !!g && g.connected);
@@ -382,7 +487,15 @@ setInterval(() => {
   if (dc?.readyState !== 'open') return;
   // Input only counts while this window has focus, so nothing is pressed "by accident" in the background.
   const active = !menuOpen && document.hasFocus();
-  const keys = active ? keysToPad(tracker.pressed, DEFAULT_KEYMAP) : NEUTRAL;
+  let keys = NEUTRAL;
+  if (active) {
+    const now = performance.now();
+    const held = new Set(tracker.pressed);
+    wheel.addHeld(held, now);
+    keys = bindingsToPad(held, bindingsOf(controls), pointerLocked() ? stick.read(now) : undefined);
+  } else {
+    stick.reset();
+  }
   const byIndex = new Map(pads.map((g) => [g.index, g]));
   sender.tick(
     assigner.states(keys, (i) => {
@@ -438,6 +551,108 @@ $('remove-player').onclick = () => {
   renderPlayers();
 };
 
+// ---------------- controls (F1 menu) ----------------
+
+function saveControls(): void {
+  localStorage.setItem('controls', JSON.stringify(controls));
+  stick.settings = controls.aim;
+}
+
+function setLayout(l: LayoutName): void {
+  controls = { ...controls, layout: l, custom: null };
+  saveControls();
+  renderControls();
+}
+
+function finishRebind(code: string | null): void {
+  const t = rebindTarget;
+  rebindTarget = null;
+  if (t && code !== null) {
+    let b = bindingsOf(controls);
+    if (code === '') {
+      b = Object.fromEntries(Object.entries(b).filter(([, x]) => x !== t));
+    } else {
+      b = rebind(b, code, t);
+    }
+    controls = { ...controls, custom: b };
+    saveControls();
+  }
+  renderControls();
+}
+
+function renderControls(): void {
+  $('layout-shooter').classList.toggle('active', controls.layout === 'shooter');
+  $('layout-classic').classList.toggle('active', controls.layout === 'classic');
+  $('layout-custom').hidden = controls.custom === null;
+  $<HTMLInputElement>('aim-sens').value = String(controls.aim.sensitivity);
+  $<HTMLInputElement>('aim-dz').value = String(controls.aim.antiDeadzone);
+  $<HTMLInputElement>('aim-invert').checked = controls.aim.invertY;
+  $('aim-sens-v').textContent = `${controls.aim.sensitivity.toFixed(1)}×`;
+  $('aim-dz-v').textContent = `${Math.round(controls.aim.antiDeadzone * 100)}%`;
+  $('aim-settings').hidden = !usesMouse(controls);
+  const b = bindingsOf(controls);
+  $('keys').replaceChildren(
+    ...PAD_TARGETS.map((t) => {
+      const name = document.createElement('span');
+      name.textContent = TARGET_LABELS[t];
+      const btn = document.createElement('button');
+      btn.className = `key${rebindTarget === t ? ' rebinding' : ''}`;
+      const inputs = inputsFor(b, t);
+      btn.textContent = rebindTarget === t ? 'Press a key, or click here with a mouse button…' : inputs.map(inputLabel).join(' / ') || '—';
+      btn.onclick = (e) => {
+        if (rebindTarget) return;
+        e.stopPropagation();
+        rebindTarget = t;
+        renderControls();
+      };
+      const row = document.createElement('div');
+      row.className = 'key-row';
+      row.append(name, btn);
+      return row;
+    }),
+  );
+  renderLatency();
+}
+
+$('layout-shooter').onclick = () => setLayout('shooter');
+$('layout-classic').onclick = () => setLayout('classic');
+$('keys-reset').onclick = () => setLayout(controls.layout);
+for (const id of ['aim-sens', 'aim-dz', 'aim-invert']) {
+  $(id).addEventListener(id === 'aim-invert' ? 'change' : 'input', () => {
+    controls = {
+      ...controls,
+      aim: {
+        sensitivity: Number($<HTMLInputElement>('aim-sens').value),
+        antiDeadzone: Number($<HTMLInputElement>('aim-dz').value),
+        invertY: $<HTMLInputElement>('aim-invert').checked,
+      },
+    };
+    saveControls();
+    $('aim-sens-v').textContent = `${controls.aim.sensitivity.toFixed(1)}×`;
+    $('aim-dz-v').textContent = `${Math.round(controls.aim.antiDeadzone * 100)}%`;
+  });
+}
+
+// ---------------- connection mode ----------------
+
+function renderLatency(): void {
+  if (!latency) return;
+  for (const m of ['auto', 'lowest', 'smooth'] as const) $(`lat-${m}`).classList.toggle('active', latency.setting === m);
+  $('lat-hint').textContent =
+    latency.active === 'smooth'
+      ? 'Now: smooth. A small buffer evens out internet hiccups (a few ms more delay).'
+      : 'Now: lowest delay. Frames show the moment they arrive. Pick Smooth if it stutters over the internet.';
+}
+for (const m of ['auto', 'lowest', 'smooth'] as const) {
+  $(`lat-${m}`).onclick = () => {
+    if (!latency || latency.setting === m) return;
+    latency = { ...latency, setting: m };
+    renderLatency();
+    toast('Restarting to switch mode…');
+    void api.setLatency(m as LatencySetting);
+  };
+}
+
 // ---------------- toast + cursor ----------------
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -462,6 +677,7 @@ window.addEventListener('mousemove', () => {
 // ---------------- boot ----------------
 
 async function boot(): Promise<void> {
+  latency = await api.getLatency().catch(() => null);
   $<HTMLInputElement>('name').value = await api.defaultName();
   record = await api.getRecord();
   if (record) {

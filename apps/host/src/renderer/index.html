@@ -44,6 +44,9 @@
 
       <section class="card preview-card">
         <h2>What laptops see</h2>
+        <label class="small muted">Capture
+          <select id="source" class="wide" title="Pick the virtual 1920×2160 screen here for full-size halves"></select>
+        </label>
         <video id="preview" muted playsinline></video>
         <div class="row">
           <span id="capture-info" class="muted small"></span>
@@ -59,11 +62,46 @@
             <option value="30000000">30 Mbps (wired)</option>
           </select>
         </label>
+        <label class="check small"><input type="checkbox" id="crop" /> Send each laptop only its part of the screen (sharper, half the internet use)</label>
       </section>
 
       <section class="card players-card">
         <h2>Players</h2>
         <ul id="players" class="players"></ul>
+      </section>
+
+      <section class="card play-card">
+        <h2>Play on this PC too</h2>
+        <div class="play-grid">
+          <div>
+            <h3>Play here (your part of the screen, full size on this PC)</h3>
+            <div class="row">
+              <button id="play-toggle">Open Play here</button>
+              <select id="play-view" title="Which part of the game this PC shows"></select>
+              <select id="play-fit">
+                <option value="contain">Keep shape</option>
+                <option value="stretch">Stretch</option>
+              </select>
+            </div>
+            <label class="small muted">On monitor <select id="play-display" class="wide"></select></label>
+            <p class="muted small">
+              Covers the monitor without taking the game's focus, and laptops never see it. While it is open:
+              <kbd>F1</kbd> menu, <kbd>F2</kbd> next view.
+            </p>
+          </div>
+          <div>
+            <h3>This PC's keyboard and mouse as a controller</h3>
+            <label class="check"><input type="checkbox" id="pc-player" /> Add this PC as a player (one more Xbox controller)</label>
+            <div id="pc-status" class="status-line small" hidden></div>
+            <label class="slider small"><span>Mouse sensitivity</span><input type="range" id="aim-sens" min="0.2" max="4" step="0.1" /><output id="aim-sens-v"></output></label>
+            <label class="slider small" title="Games ignore small stick moves. Raise this if slow mouse moves do nothing."><span>Game dead zone</span><input type="range" id="aim-dz" min="0" max="0.45" step="0.01" /><output id="aim-dz-v"></output></label>
+            <label class="check small"><input type="checkbox" id="aim-invert" /> Invert mouse Y</label>
+            <p class="muted small">
+              In the game press <kbd>F8</kbd> to grab the keyboard and mouse (the game then only sees the controller), <kbd>F8</kbd> again to let go.
+              Mouse aims, WASD moves, click fires, right-click aims down sights, Space jumps.
+            </p>
+          </div>
+        </div>
       </section>
 
       <section class="card paired-card">
@@ -73,7 +111,8 @@
     </main>
 
     <footer class="muted small">
-      Kill switch: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> · Run games in borderless windowed mode.
+      Kill switch: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> · Run games in borderless windowed mode ·
+      For full-size halves, add a 1920×2160 virtual screen (README: "Custom resolution").
     </footer>
 
     <script type="module" src="./ui.ts"></script>

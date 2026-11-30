@@ -37,3 +37,10 @@ test('host: slots', () => {
   expect(parseHostMsg('{"t":"slots","slots":[5]}')).toBeNull();
   expect(parseHostMsg('{"t":"slots","slots":"1"}')).toBeNull();
 });
+
+import { parseClientMsg as pc2, parseHostMsg as ph2 } from '../src/index';
+test('view messages round-trip and reject unknown modes', () => {
+  expect(pc2(JSON.stringify({ t: 'view', mode: 'bottom' }))).toEqual({ t: 'view', mode: 'bottom' });
+  expect(ph2(JSON.stringify({ t: 'view', mode: 'full' }))).toEqual({ t: 'view', mode: 'full' });
+  expect(pc2(JSON.stringify({ t: 'view', mode: 'middle' }))).toBeNull();
+});

@@ -96,3 +96,34 @@ The user asked that nothing be hosted. The design already needs no server: the h
 - Disconnect, grace and kick apply to the whole laptop.
 - The laptop's mouse is never forwarded (anti-goal). Over the game the pointer auto-hides after 2 s. F2 cycles views.
 - Releases are built on GitHub Actions: Windows host and laptop `.exe`, and a macOS laptop `.dmg` (arm64 and x64, ad-hoc signed).
+
+## v0.3: play anywhere, any size, mouse aim (added 2026-11-30)
+
+First remote test (PC and a Mac laptop in different houses over Tailscale) showed ~10 fps, torn-looking frames and a
+keyboard-only layout the players disliked. Changes:
+
+- **Each laptop gets only its part.** The laptop sends `{t:'view', mode}`; the host cuts that region out of the capture
+  before encoding (MediaStreamTrackProcessor → `VideoFrame` with a `visibleRect` → MediaStreamTrackGenerator, no pixel
+  copy, one cut per view shared by laptops) and answers `{t:'view', mode}`. The laptop then shows the whole received
+  frame. Half the pixels means about half the upload for the same quality. Old peers ignore the message.
+- **Lowest delay vs smooth.** Zero playout delay is ideal on a LAN but drops frames when internet packets arrive in
+  bursts. The laptop now picks per run: `lowest` for home-network addresses, `smooth` (Chromium's adaptive buffer) for
+  Tailscale or anything else; changing it relaunches the app because field trials are fixed at start-up.
+- **Host stats per laptop** (outbound-rtp + remote-inbound-rtp): size, fps, Mbps, RTT, loss, quality limitation reason
+  and estimated upload, so a bandwidth limit is visible on the PC.
+- **Capture source:** any screen (including a virtual one) or one window. Changing it swaps tracks on every peer
+  (`replaceTrack`), and an ended track (resolution change) re-captures by itself.
+- **Custom resolution** through a virtual monitor (Virtual Display Driver, `scripts/setup-virtual-display.ps1`), e.g.
+  1920×2160 so each half of a top/bottom split is 1920×1080.
+- **Play here** (host): a frameless window over a monitor showing the PC player's region of a local capture. It is
+  non-focusable (the game keeps focus), click-through and excluded from capture (`WDA_EXCLUDEFROMCAPTURE`). Windows
+  ignores the capture exclusion if the window is made click-through while hidden, so all of that is applied after
+  showing. F1/F2 are global shortcuts only while it is open.
+- **Mouse aim.** Shared bindings (keys and mouse buttons → pad targets, rebindable) and a mouse-to-stick converter:
+  smoothed mouse velocity → right stick, with an anti-dead-zone so small moves get past the game's own dead zone. The
+  laptop uses pointer lock (`unadjustedMovement`). Still only controller state leaves the laptop: the anti-goal of
+  forwarding the laptop's mouse/keyboard to the PC stands.
+- **The PC as a keyboard/mouse player.** `native/couch-kbm.cs` (compiled with the .NET Framework `csc` that ships with
+  Windows) installs low-level keyboard/mouse hooks. Only after F8 on the PC does it swallow input and report it over
+  stdout; F8, focus change, the kill-switch combo or the host exiting give it back. The host turns that into one more
+  virtual pad ("This PC").
