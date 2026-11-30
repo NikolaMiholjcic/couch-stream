@@ -127,3 +127,28 @@ keyboard-only layout the players disliked. Changes:
   Windows) installs low-level keyboard/mouse hooks. Only after F8 on the PC does it swallow input and report it over
   stdout; F8, focus change, the kill-switch combo or the host exiting give it back. The host turns that into one more
   virtual pad ("This PC").
+
+## v0.4: game library, virtual screen in the host, control profiles (added 2026-11-30)
+
+- **Game library.** The host keeps `games.json` (up to 30 entries: name, launch = exe + args + cwd or a URL, watch
+  folder, 64 px PNG icon). Entries come only from files the person at the PC drops or picks: `.exe`, `.lnk` (target,
+  arguments and working folder are read with `shell.readShortcutLink`), `.url` (Steam `steam://rungameid/N`, Epic
+  `com.epicgames.launcher://apps/…`; `file:`, `javascript:` and similar are refused). The watch folder is the exe's game
+  folder (Unreal `<game>\<Project>\Binaries\Win64` → `<game>`), the Steam install dir (libraryfolders.vdf +
+  appmanifest) or the Epic install location; folders that are not one game's (drive roots, Windows, Program Files,
+  user folders, Steam's own folders) are refused, so "close" can never reach other programs.
+- **Protocol.** Host → laptop: `{t:'library', games:[{id,name,icon}]}` on connect and on change (host messages may be up
+  to 1 MB for icons; laptop messages keep the 32 KB limit), `{t:'game', state:{phase,id,tracked,canLaunch}}`,
+  `{t:'notice', text}`. Laptop → host: `{t:'launch', id}` (an id from the list, never a path) and
+  `{t:'close-game', force}`. Older peers ignore these.
+- **Runner.** idle → starting (launched) → running (a process inside the watch folder is seen; polled every 3 s through
+  `couch-helper.exe procs`) → closing → idle. Starting times out after 3 minutes. A second game is refused while a tracked
+  one runs. Untracked games (no folder) count as running until replaced or marked closed. Close first sends WM_CLOSE to
+  the folder's windows (`CloseMainWindow`), force terminates them. A library game started from the desktop is picked up too.
+- **Virtual screen in the host.** `couch-helper.exe` (C#, built like couch-kbm) lists display outputs and modes, sets a
+  mode (`ChangeDisplaySettingsEx`), moves the primary display, and talks to the Virtual Display Driver's named pipe
+  (`MTTVirtualDisplayPipe`, UTF-16 commands; its ACL allows everyone). A new size is appended to `vdd_settings.xml`
+  (writable by all users) followed by `RELOAD_DRIVER`; on/off is `SETDISPLAYCOUNT 1/0`. So only the first install needs
+  admin: the host downloads the release installer, checks its SHA-256 and runs it elevated. The capture source
+  `screen:virtual` follows the virtual screen even when its display id changes.
+- **Control profiles** (laptop): named copies of {layout, bindings, aim} in localStorage, up to 20.

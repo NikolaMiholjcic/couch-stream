@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   globalShortcut,
   ipcMain,
   powerSaveBlocker,
@@ -17,8 +18,23 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VIEW_MODES, encodeInput, isViewMode, sanitizeAim, shortCode, type HostMsg, type ViewMode } from '@couch/shared';
-import { IPC, PC_PLAYER_ID, type CaptureSourceInfo, type DisplayInfo, type HostAddress, type HostState, type PlayState } from '../common/ipc';
+import {
+  IPC,
+  PC_PLAYER_ID,
+  type CaptureSourceInfo,
+  type DisplayInfo,
+  type HostAddress,
+  type HostState,
+  type LibraryState,
+  type PlayState,
+  type VScreenState,
+} from '../common/ipc';
+import { LibraryStore, isGameFile, toGameInfo } from './games';
+import { Helper } from './helper';
 import { PcPlayer } from './kbm';
+import { closeGame, resolveGameFile, runningGames, startGame } from './library';
+import { GameRunner } from './runner';
+import { isVirtualDisplay, parseDisplays, validSize, VirtualScreen } from './vscreen';
 import { isLanAddress } from './net';
 import { PairingStore } from './pairing';
 import { NULL_DRIVER, PlayerManager, type PadDriver } from './players';
@@ -66,6 +82,18 @@ async function main(): Promise<void> {
   }
   const players = new PlayerManager(driver);
   const settings = new SettingsStore(join(dataDir, 'settings.json'));
+  const resource = (f: string) => (app.isPackaged ? join(process.resourcesPath, f) : join(app.getAppPath(), 'resources', f));
+  const helper = new Helper(resource('couch-helper.exe'));
+  let ready = false;
+  // pushState is defined further down; the virtual screen only calls it once main() has set everything up.
+  const vscreen = new VirtualScreen(helper, () => {
+    if (ready) pushState();
+  });
+  const library = new LibraryStore(join(dataDir, 'games.json'));
+  const runner = new GameRunner(
+    { now: () => Date.now(), start: startGame, close: (g, force) => closeGame(helper, g, force) },
+    (id) => library.get(id),
+  );
   let sourceWarning: string | null = null;
   const sessions = new Map<string, Session>();
   let tailscaleName: string | null = null;
@@ -148,12 +176,32 @@ async function main(): Promise<void> {
     }));
   };
 
+  /** Electron's id for the virtual screen, matched by its position on the desktop. */
+  const virtualDisplayId = (): number | null => {
+    const v = vscreen.state.display;
+    if (!v) return null;
+    const all = screen.getAllDisplays();
+    for (const e of all) {
+      const r = screen.dipToScreenRect(null, e.bounds);
+      if (Math.abs(r.x - v.x) <= 2 && Math.abs(r.y - v.y) <= 2) return e.id;
+    }
+    const bySize = all.filter((e) => Math.round(e.size.width * e.scaleFactor) === v.width && Math.round(e.size.height * e.scaleFactor) === v.height);
+    return bySize.length === 1 ? bySize[0]!.id : null;
+  };
+
   async function listSources(): Promise<CaptureSourceInfo[]> {
-    const out: CaptureSourceInfo[] = displays().map((d, i) => ({
-      key: `screen:${d.id}`,
-      kind: 'screen',
-      label: `Screen ${i + 1}: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}${d.label && !/^Screen \d/.test(d.label) ? ` · ${d.label}` : ''}`,
-    }));
+    if (helper.available()) await vscreen.refresh().catch(() => {});
+    const vid = virtualDisplayId();
+    const out: CaptureSourceInfo[] = displays().map((d, i) =>
+      d.id === vid
+        ? { key: 'screen:virtual', kind: 'screen', label: `Virtual screen: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}` }
+        : {
+            key: `screen:${d.id}`,
+            kind: 'screen',
+            label: `Screen ${i + 1}: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}${d.label && !/^Screen \d/.test(d.label) ? ` · ${d.label}` : ''}`,
+          },
+    );
+    if (vid === null && vscreen.state.installed) out.push({ key: 'screen:virtual', kind: 'screen', label: 'Virtual screen (off)' });
     try {
       const wins = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: NO_THUMBS });
       const seen = new Set<string>();
@@ -180,9 +228,15 @@ async function main(): Promise<void> {
     }
     const screens = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: NO_THUMBS });
     const primary = String(screen.getPrimaryDisplay().id);
-    const want = kind === 'screen' && value !== 'primary' ? value : primary;
+    let want = kind === 'screen' && value !== 'primary' ? value : primary;
+    if (kind === 'screen' && value === 'virtual') {
+      await vscreen.refresh().catch(() => {});
+      const vid = virtualDisplayId();
+      want = vid === null ? primary : String(vid);
+      if (vid === null) warning = 'The virtual screen is off, so the main screen is shown instead. Turn it on under "Virtual screen".';
+    }
     const found = screens.find((s) => s.display_id === want);
-    if (!found && kind === 'screen' && value !== 'primary') warning = 'The chosen screen is gone (virtual display off?), so the main screen is shown instead.';
+    if (!found && kind === 'screen' && value !== 'primary' && !warning) warning = 'The chosen screen is gone (virtual display off?), so the main screen is shown instead.';
     return { source: found ?? screens.find((s) => s.display_id === primary) ?? screens[0], warning };
   }
 
@@ -190,6 +244,7 @@ async function main(): Promise<void> {
   const capturedDisplayId = (): number | null => {
     const [kind, value] = settings.get().sourceKey.split(':');
     if (kind !== 'screen') return null;
+    if (value === 'virtual') return virtualDisplayId();
     return value === 'primary' ? screen.getPrimaryDisplay().id : Number(value);
   };
 
@@ -316,16 +371,137 @@ async function main(): Promise<void> {
     if (playWin && !playWin.isDestroyed()) playWin.close();
   }
 
+  let displayTimer: ReturnType<typeof setTimeout> | null = null;
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed'] as const) {
     screen.on(ev as 'display-added', () => {
       placePlayWindow();
       pushState();
+      // The virtual screen may have come, gone or changed size: look again once things settle.
+      if (displayTimer) clearTimeout(displayTimer);
+      displayTimer = setTimeout(() => void vscreen.refresh().catch(() => {}), 600);
     });
+  }
+
+  // ---------- virtual screen ----------
+
+  const vscreenState = (): VScreenState => {
+    const v = vscreen.state;
+    return {
+      supported: helper.available(),
+      installed: v.installed,
+      on: v.on,
+      width: v.display?.width ?? 0,
+      height: v.display?.height ?? 0,
+      primary: v.display?.primary ?? false,
+      displayId: virtualDisplayId(),
+      wanted: settings.get().vscreenSize,
+      busy: v.busy,
+      error: v.error,
+    };
+  };
+
+  /** Capture the virtual screen once it is on (that is what it is for). */
+  const captureVirtual = () => {
+    if (vscreen.state.on) applySource('screen:virtual');
+  };
+
+  // ---------- game library ----------
+
+  const libraryState = (): LibraryState => ({
+    games: library.list().map((g) => ({
+      id: g.id,
+      name: g.name,
+      icon: g.icon,
+      tracked: g.watchDir !== null,
+      where: g.launch.kind === 'exe' ? `${g.launch.exe}${g.launch.args ? ` ${g.launch.args}` : ''}` : g.launch.url,
+    })),
+    game: runner.state(settings.get().allowLaunch),
+    allowLaunch: settings.get().allowLaunch,
+    closingForMs: runner.closingFor(),
+  });
+
+  const broadcast = (m: HostMsg) => {
+    for (const s of sessions.values()) s.send(m);
+  };
+  const libraryMsg = (): HostMsg => ({ t: 'library', games: library.list().map(toGameInfo) });
+  const gameMsg = (): HostMsg => ({ t: 'game', state: runner.state(settings.get().allowLaunch) });
+  let lastGame = '';
+  function libraryChanged(): void {
+    broadcast(libraryMsg());
+    gameChanged(true);
+  }
+  function gameChanged(force = false): void {
+    const m = gameMsg();
+    const key = JSON.stringify(m);
+    if (force || key !== lastGame) {
+      lastGame = key;
+      broadcast(m);
+    }
+    pushState();
+  }
+
+  const fileName = (p: string) => p.split('\\').pop() ?? p;
+
+  async function addGames(paths: unknown): Promise<string[]> {
+    if (!Array.isArray(paths)) return [];
+    const problems: string[] = [];
+    for (const p of paths.slice(0, 40)) {
+      if (!isGameFile(p)) {
+        problems.push(`${typeof p === 'string' ? fileName(p) : 'That file'}: only games (.exe) and their shortcuts (.lnk, .url) can be added.`);
+        continue;
+      }
+      if (!existsSync(p)) {
+        problems.push(`${fileName(p)}: file not found.`);
+        continue;
+      }
+      try {
+        const entry = await resolveGameFile(p);
+        if (!library.add(entry)) problems.push(`${entry.name}: the library is full.`);
+      } catch (e) {
+        problems.push(`${fileName(p)}: ${(e as Error).message}`);
+      }
+    }
+    libraryChanged();
+    return problems;
+  }
+
+  let polling = false;
+  const gamePoll = setInterval(() => {
+    if (polling || library.list().length === 0) return;
+    polling = true;
+    runningGames(helper, library.list())
+      .then((running) => {
+        if (runner.observe(running)) gameChanged();
+        else if (runner.state(true).phase === 'closing') pushState();
+      })
+      .catch(() => {})
+      .finally(() => {
+        polling = false;
+      });
+  }, 3000);
+
+  /** who: the laptop's name, or null for this PC's own window. Resolves with a message for that person. */
+  async function launchFrom(id: string, who: string | null): Promise<string | null> {
+    if (who !== null && !settings.get().allowLaunch) return 'The PC does not let laptops start games right now.';
+    const r = await runner.launch(id);
+    gameChanged();
+    const g = library.get(id);
+    if (r.ok && who && g) {
+      for (const s of sessions.values()) if (s.name !== who) s.send({ t: 'notice', text: `${who} is starting ${g.name}`.slice(0, 200) });
+    }
+    return r.text ?? null;
+  }
+
+  async function closeFrom(force: boolean, who: string | null): Promise<string | null> {
+    if (who !== null && !settings.get().allowLaunch) return 'The PC does not let laptops close games right now.';
+    const r = await runner.close(force);
+    gameChanged();
+    return r.text ?? null;
   }
 
   // ---------- this PC's keyboard and mouse as a controller ----------
 
-  const kbmExe = app.isPackaged ? join(process.resourcesPath, 'couch-kbm.exe') : join(app.getAppPath(), 'resources', 'couch-kbm.exe');
+  const kbmExe = resource('couch-kbm.exe');
   const FULL_MSG = 'All 4 player slots are taken, so this PC cannot join as a player.';
   let pcEnabled = false;
   let pcSeq = 0;
@@ -380,6 +556,8 @@ async function main(): Promise<void> {
     play: playState(),
     pcPlayer: { enabled: pcEnabled, ...pc.state, aim: settings.get().aim },
     crop: settings.get().crop,
+    vscreen: vscreenState(),
+    library: libraryState(),
   });
   let loggedPin = '';
   const pushState = () => {
@@ -450,10 +628,19 @@ async function main(): Promise<void> {
         if ('deny' in r) return { deny: r.deny };
         sessions.set(s.deviceId, s);
         lastSlots.delete(s.deviceId);
-        setImmediate(sendSlots);
+        setImmediate(() => {
+          sendSlots();
+          s.send(libraryMsg());
+          s.send(gameMsg());
+        });
         s.onMessage((m) => {
           if (m.t === 'answer' || m.t === 'ice' || m.t === 'view') send(IPC.signal, s.deviceId, m);
-          else if (m.t === 'leave') {
+          else if (m.t === 'launch' || m.t === 'close-game') {
+            const run = m.t === 'launch' ? launchFrom(m.id, s.name) : closeFrom(m.force, s.name);
+            void run.then((text) => {
+              if (text) s.send({ t: 'notice', text: text.slice(0, 200) });
+            });
+          } else if (m.t === 'leave') {
             players.leave(s.deviceId);
             endSession(s.deviceId);
           }
@@ -515,8 +702,7 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.ready, (e) => fromWin(e) && pushState());
 
   ipcMain.handle(IPC.listSources, (e) => (fromWin(e) ? listSources() : []));
-  ipcMain.on(IPC.setSource, (e, key: unknown) => {
-    if (!fromWin(e) || typeof key !== 'string' || !/^(screen|window):.{1,200}$/s.test(key)) return;
+  function applySource(key: string): void {
     settings.update({ sourceKey: key });
     sourceWarning = null;
     send(IPC.recapture);
@@ -525,6 +711,10 @@ async function main(): Promise<void> {
       playWin.webContents.send(IPC.recapture);
     }
     pushState();
+  }
+  ipcMain.on(IPC.setSource, (e, key: unknown) => {
+    if (!fromWin(e) || typeof key !== 'string' || !/^(screen|window):.{1,200}$/s.test(key)) return;
+    applySource(key);
   });
   ipcMain.on(IPC.setCrop, (e, on: unknown) => {
     if (!fromWin(e) || typeof on !== 'boolean') return;
@@ -558,6 +748,85 @@ async function main(): Promise<void> {
     if (playWin && e.sender === playWin.webContents) playWin.webContents.send(IPC.playState, playState());
   });
 
+  ipcMain.on(IPC.vscreenInstall, (e) => {
+    if (!fromWin(e)) return;
+    void vscreen.install(app.getPath('temp')).then(async () => {
+      if (!vscreen.state.installed) return;
+      await vscreen.setOn(true, settings.get().vscreenSize);
+      captureVirtual();
+    });
+  });
+  ipcMain.on(IPC.vscreenSet, (e, p: unknown) => {
+    if (!fromWin(e) || typeof p !== 'object' || p === null) return;
+    const o = p as Record<string, unknown>;
+    if (validSize(o.width, o.height)) {
+      const size = { width: o.width as number, height: o.height as number };
+      settings.update({ vscreenSize: size });
+      void vscreen.setSize(size.width, size.height).then(captureVirtual);
+    } else if (o.on === true) {
+      void vscreen.setOn(true, settings.get().vscreenSize).then(captureVirtual);
+    } else if (o.on === false) {
+      void vscreen.setOn(false);
+    }
+    pushState();
+  });
+  ipcMain.on(IPC.vscreenPrimary, (e, on: unknown) => {
+    if (!fromWin(e) || typeof on !== 'boolean') return;
+    void (async () => {
+      const all = parseDisplays(await helper.run(['displays']).catch(() => '')).filter((d) => d.active);
+      const virt = all.find(isVirtualDisplay);
+      const real = all.filter((d) => !isVirtualDisplay(d));
+      if (on) {
+        if (!virt) return;
+        const cur = real.find((d) => d.primary);
+        if (cur) settings.update({ previousPrimary: cur.device });
+        await vscreen.makePrimary(virt.device);
+      } else {
+        const back = real.find((d) => d.device === settings.get().previousPrimary) ?? real[0];
+        if (back) await vscreen.makePrimary(back.device);
+      }
+    })();
+  });
+
+  ipcMain.handle(IPC.addGames, (e, paths: unknown) => (fromWin(e) ? addGames(paths) : []));
+  ipcMain.handle(IPC.browseGames, async (e) => {
+    if (!fromWin(e)) return [];
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Add games',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Games and shortcuts', extensions: ['exe', 'lnk', 'url'] }],
+    });
+    return r.canceled ? [] : addGames(r.filePaths);
+  });
+  ipcMain.on(IPC.removeGame, (e, id: unknown) => {
+    if (!fromWin(e) || typeof id !== 'string') return;
+    if (runner.state(true).id === id) runner.clear();
+    library.remove(id);
+    libraryChanged();
+  });
+  ipcMain.on(IPC.renameGame, (e, id: unknown, name: unknown) => {
+    if (!fromWin(e) || typeof id !== 'string' || typeof name !== 'string') return;
+    library.rename(id, name);
+    libraryChanged();
+  });
+  ipcMain.on(IPC.moveGame, (e, id: unknown, delta: unknown) => {
+    if (!fromWin(e) || typeof id !== 'string' || (delta !== 1 && delta !== -1)) return;
+    library.move(id, delta);
+    libraryChanged();
+  });
+  ipcMain.handle(IPC.launchGame, (e, id: unknown) => (fromWin(e) && typeof id === 'string' ? launchFrom(id, null) : null));
+  ipcMain.handle(IPC.closeGame, (e, force: unknown) => (fromWin(e) ? closeFrom(force === true, null) : null));
+  ipcMain.on(IPC.clearGame, (e) => {
+    if (!fromWin(e)) return;
+    runner.clear();
+    gameChanged();
+  });
+  ipcMain.on(IPC.setAllowLaunch, (e, on: unknown) => {
+    if (!fromWin(e) || typeof on !== 'boolean') return;
+    settings.update({ allowLaunch: on });
+    gameChanged();
+  });
+
   if (!globalShortcut.register(KILL_HOTKEY, stopEverything)) {
     errors.push('The Ctrl+Alt+Shift+K kill switch hotkey is taken by another app. Use the Stop everything button.');
   }
@@ -582,10 +851,14 @@ async function main(): Promise<void> {
     clearInterval(statePush);
     clearInterval(tsTimer);
     clearInterval(pcTick);
+    clearInterval(gamePoll);
     pc.stop();
     players.kickAll();
     void signaling?.close();
   });
+
+  ready = true;
+  void vscreen.refresh().catch(() => {});
 
   if (process.env.ELECTRON_RENDERER_URL) await win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else await win.loadFile(join(here, '../renderer/index.html'));

@@ -8,7 +8,8 @@
       powershell -ExecutionPolicy Bypass -File scripts\setup-virtual-display.ps1            # 1920x2160
       powershell -ExecutionPolicy Bypass -File scripts\setup-virtual-display.ps1 -Width 3840 -Height 1080   # side by side
 
-  Remove it again with:  winget uninstall --id VirtualDrivers.Virtual-Display-Driver
+  The host window can do all of this too (Virtual screen card). Remove it again from
+  Settings > Apps > Virtual Display Driver.
 #>
 param(
   [int]$Width = 1920,
@@ -27,10 +28,20 @@ function Get-VirtualDisplayDevice {
   Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -like '*Virtual Display*' }
 }
 
-# 1. Install the driver if it is not there yet.
+# 1. Install the driver if it is not there yet: the project's official installer, checked against a known hash.
+#    (The winget package only contains the driver's control app, not the driver.)
 if (-not (Get-VirtualDisplayDevice)) {
-  Write-Host 'Installing Virtual Display Driver with winget...'
-  winget install --id VirtualDrivers.Virtual-Display-Driver -e --accept-package-agreements --accept-source-agreements
+  $url = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.5.2/Virtual.Display.Driver-v25.05.03-setup-x64.exe'
+  $sha = 'CA10B85BABECFB636C85B3F04D2306968D4F940DD3DD35767F866207BFBA846E'
+  $exe = Join-Path $env:TEMP 'Virtual.Display.Driver-v25.05.03-setup-x64.exe'
+  Write-Host 'Downloading the Virtual Display Driver...'
+  Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing
+  if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $sha) {
+    Write-Host 'The download is not the expected file, so it was not run.' -ForegroundColor Red
+    exit 1
+  }
+  Write-Host 'Installing. Windows may ask "Would you like to install this device software?": click Install.'
+  Start-Process -FilePath $exe -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
   Start-Sleep -Seconds 5
   if (-not (Get-VirtualDisplayDevice)) {
     Write-Host 'The driver did not show up. Install it by hand from github.com/VirtualDrivers/Virtual-Display-Driver/releases, then run this again.' -ForegroundColor Red

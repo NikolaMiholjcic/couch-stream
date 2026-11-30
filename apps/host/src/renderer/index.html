@@ -70,6 +70,48 @@
         <ul id="players" class="players"></ul>
       </section>
 
+      <section class="card library-card">
+        <h2>Games <span class="muted small">· laptops see these and can start them</span></h2>
+        <div id="drop" class="drop">
+          <span>Drag games here: <b>.exe</b> files or their shortcuts (Steam and Epic desktop shortcuts work too).</span>
+          <button id="games-browse" class="ghost">Browse…</button>
+        </div>
+        <div id="games-problems" class="status-line small bad" hidden></div>
+        <div id="game-now" class="status-line small" hidden></div>
+        <ul id="games" class="games"></ul>
+        <label class="check small"><input type="checkbox" id="allow-launch" /> Laptops can start and close games (so nobody has to sit at this PC)</label>
+      </section>
+
+      <section class="card vscreen-card">
+        <h2>Virtual screen</h2>
+        <p class="muted small">
+          A screen only the laptops see, at any size. Run the game on it at 1920×2160 and each half of a top/bottom split is a full 1920×1080.
+        </p>
+        <div id="vs-unsupported" class="muted small" hidden>Needs Windows and the couch-helper.exe that comes with the installer.</div>
+        <div id="vs-missing" hidden>
+          <p class="small">It uses the free, open-source Virtual Display Driver, which is not installed yet.</p>
+          <button id="vs-install">Install it (Windows asks for admin once)</button>
+        </div>
+        <div id="vs-ready" hidden>
+          <div class="row">
+            <span id="vs-status" class="small"></span>
+            <button id="vs-toggle"></button>
+          </div>
+          <div id="vs-sizes" class="sizes"></div>
+          <div class="row custom-size">
+            <span class="small muted">Custom size</span>
+            <span><input id="vs-w" type="number" min="640" max="7680" step="2" /> × <input id="vs-h" type="number" min="480" max="4320" step="2" /></span>
+            <button id="vs-apply" class="ghost">Apply</button>
+          </div>
+          <div class="row">
+            <span class="small muted">Games open on the main screen.</span>
+            <button id="vs-primary" class="ghost"></button>
+          </div>
+        </div>
+        <div id="vs-busy" class="status-line small" hidden></div>
+        <div id="vs-error" class="status-line small bad" hidden></div>
+      </section>
+
       <section class="card play-card">
         <h2>Play on this PC too</h2>
         <div class="play-grid">
@@ -112,7 +154,7 @@
 
     <footer class="muted small">
       Kill switch: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> · Run games in borderless windowed mode ·
-      For full-size halves, add a 1920×2160 virtual screen (README: "Custom resolution").
+      For full-size halves, set the virtual screen to 1920×2160.
     </footer>
 
     <script type="module" src="./ui.ts"></script>
