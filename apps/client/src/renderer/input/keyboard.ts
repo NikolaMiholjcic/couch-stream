@@ -81,3 +81,59 @@ export function parseControls(raw: string | null): ControlsConfig {
     return { ...DEFAULT_CONTROLS };
   }
 }
+
+/** A named set of controls (layout, keys and mouse settings), saved on this laptop only. */
+export interface ControlProfile {
+  name: string;
+  config: ControlsConfig;
+}
+
+export const MAX_PROFILES = 20;
+export const MAX_PROFILE_NAME = 32;
+
+export function cleanProfileName(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().replace(/\s+/g, ' ');
+  if (s.length < 1 || s.length > MAX_PROFILE_NAME || /[\u0000-\u001f\u007f-\u009f]/.test(s)) return null;
+  return s;
+}
+
+export function parseProfiles(raw: string | null): ControlProfile[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!Array.isArray(v)) return [];
+    const out: ControlProfile[] = [];
+    for (const p of v) {
+      const o = (typeof p === 'object' && p !== null ? p : {}) as Record<string, unknown>;
+      const name = cleanProfileName(o.name);
+      if (!name || out.some((x) => x.name.toLowerCase() === name.toLowerCase())) continue;
+      out.push({ name, config: parseControls(JSON.stringify(o.config ?? null)) });
+      if (out.length >= MAX_PROFILES) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Saves the controls under a name, replacing a profile with the same name (any case). */
+export function upsertProfile(list: ControlProfile[], name: string, config: ControlsConfig): ControlProfile[] | null {
+  const clean = cleanProfileName(name);
+  if (!clean) return null;
+  const copy: ControlsConfig = { layout: config.layout, custom: config.custom ? { ...config.custom } : null, aim: { ...config.aim } };
+  const i = list.findIndex((p) => p.name.toLowerCase() === clean.toLowerCase());
+  if (i >= 0) return list.map((p, j) => (j === i ? { name: clean, config: copy } : p));
+  if (list.length >= MAX_PROFILES) return null;
+  return [...list, { name: clean, config: copy }];
+}
+
+export function removeProfile(list: ControlProfile[], name: string): ControlProfile[] {
+  return list.filter((p) => p.name !== name);
+}
+
+/** Same keys and mouse settings (what a player would notice), whatever the layout was called. */
+export function sameControls(a: ControlsConfig, b: ControlsConfig): boolean {
+  const keys = (c: ControlsConfig) => JSON.stringify(Object.entries(bindingsOf(c)).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+  return keys(a) === keys(b) && a.aim.sensitivity === b.aim.sensitivity && a.aim.antiDeadzone === b.aim.antiDeadzone && a.aim.invertY === b.aim.invertY;
+}

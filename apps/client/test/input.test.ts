@@ -111,3 +111,43 @@ describe('sender', () => {
     expect(sent).toEqual([1, 2, 3, 1]);
   });
 });
+
+import type { Bindings } from '@couch/shared';
+import { parseProfiles as pp, removeProfile as rp, sameControls as sc, upsertProfile as up, DEFAULT_CONTROLS as DC } from '../src/renderer/input/keyboard';
+
+test('profiles: save, replace by name, delete, survive a round trip', () => {
+  const mine = { ...DC, custom: { KeyW: 'LS_UP', Mouse0: 'RT' } as Bindings, aim: { sensitivity: 2, antiDeadzone: 0.3, invertY: true } };
+  let list = up([], ' Black  Ops ', mine)!;
+  expect(list.map((p) => p.name)).toEqual(['Black Ops']);
+  list = up(list, 'classic', { ...DC, layout: 'classic' })!;
+  list = up(list, 'BLACK OPS', DC)!;
+  expect(list.map((p) => p.name)).toEqual(['BLACK OPS', 'classic']);
+  const back = pp(JSON.stringify(list));
+  expect(back).toEqual(list);
+  expect(rp(back, 'classic').map((p) => p.name)).toEqual(['BLACK OPS']);
+  expect(up(list, '', DC)).toBeNull();
+  expect(up(list, 'x'.repeat(33), DC)).toBeNull();
+});
+
+test('profiles: a saved profile is a copy, not a live link', () => {
+  const custom = { KeyW: 'LS_UP' } as Bindings;
+  const cfg = { ...DC, custom };
+  const list = up([], 'p', cfg)!;
+  custom.KeyW = 'A';
+  expect(list[0]!.config.custom).toEqual({ KeyW: 'LS_UP' });
+});
+
+test('profiles: junk in storage is ignored', () => {
+  expect(pp(null)).toEqual([]);
+  expect(pp('{bad')).toEqual([]);
+  expect(pp(JSON.stringify([{ name: '' }, { name: 'ok', config: { layout: 'classic' } }, { name: 'OK' }, 5]))).toEqual([{ name: 'ok', config: { ...DC, layout: 'classic' } }]);
+  expect(pp(JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ name: `p${i}` })))).length).toBe(20);
+});
+
+test('profiles: same controls ignores binding order', () => {
+  const a = { ...DC, custom: { KeyW: 'LS_UP', KeyS: 'LS_DOWN' } as Bindings };
+  const b = { ...DC, custom: { KeyS: 'LS_DOWN', KeyW: 'LS_UP' } as Bindings };
+  expect(sc(a, b)).toBe(true);
+  expect(sc(a, { ...b, aim: { ...b.aim, invertY: !b.aim.invertY } })).toBe(false);
+  expect(sc(DC, { ...DC })).toBe(true);
+});

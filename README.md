@@ -14,13 +14,16 @@ own **Xbox 360 controller**. The game needs no changes and no mods, and the PC n
   top/bottom for most 2-player games, left/right for some, quarters for 3–4 players.
 - **Each laptop gets only its part.** The PC cuts each laptop's half or quarter out of the picture before sending it,
   so the picture is sharper and it uses about half the internet (a quarter for quarters).
-- **Any game resolution.** Add a free virtual screen (for example 1920×2160) and run the game on it: with a top/bottom
-  split, each half is a full 1920×1080 for its player. See [Custom resolution](#custom-resolution-eg-19202160).
+- **Any game resolution.** The host can add a free virtual screen (1920×1080, 1920×2160, 3840×1080, 3840×2160 or any
+  size) and run the game on it: with a top/bottom split at 1920×2160, each half is a full 1920×1080 for its player.
+  See [Virtual screen](#virtual-screen-custom-resolution-eg-19202160).
+- **Game library: nobody has to sit at the PC.** Drag games (or their Steam/Epic/desktop shortcuts) onto the host window.
+  Laptops see the list with icons, and any player can start a game, see when it runs, and close it when you're done.
 - **Every player becomes an Xbox controller on the PC.** The game only ever sees controllers, so this also works for
   games that support **only controllers** (no second keyboard).
 - **Mouse and keyboard like on a PC.** On the laptop, click the game and the mouse (or trackpad) aims, WASD moves, left
   click fires, right click aims down sights. It's turned into the controller's right stick, so it works in every
-  split-screen game. Every key can be changed. A controller plugged into a laptop (Xbox, PlayStation, Switch Pro, most
+  split-screen game. Every key can be changed, and you can save your setups as **profiles** (one click to switch). A controller plugged into a laptop (Xbox, PlayStation, Switch Pro, most
   USB/Bluetooth pads) works too, and both can be used at once.
 - **Play on the PC too.** The PC can be a player with a real controller, or with its own keyboard and mouse turned into
   one more controller. **Play here** shows the PC player's half full size on the PC's monitor (**F1**/**F2** to pick).
@@ -30,8 +33,9 @@ own **Xbox 360 controller**. The game needs no changes and no mods, and the PC n
 - **Same house or different houses.** On the home Wi-Fi it connects directly. Across the internet it works through
   Tailscale (free) with no port forwarding, and the laptop switches to a **smooth** mode that rides out internet hiccups.
 - **Nothing is hosted.** There's no server, account or subscription. The PC and the laptops talk to each other directly, encrypted.
-- **Safe by default.** Laptops need a PIN once, can only send controller input (never mouse or keyboard to the PC), and
-  the PC has a big **Stop everything** button and a hotkey.
+- **Safe by default.** Laptops need a PIN once and can only send controller input (never mouse or keyboard to the PC).
+  The only programs they can start are the games you put in the host's list, and you can switch that off. The PC has a
+  big **Stop everything** button and a hotkey.
 - **Hiccup-proof.** If a laptop's Wi-Fi drops for under a minute, it reconnects by itself and keeps the same controller,
   so the game doesn't drop the player. A frozen laptop's controller lets go within half a second, so nobody keeps running into a wall.
 
@@ -78,7 +82,9 @@ That's it. Next time the laptop connects by itself, with no PIN.
 
 ### 3. Play
 
-1. Start the game on the PC in **borderless windowed** mode (exclusive fullscreen can show as a black screen).
+1. Start the game on the PC in **borderless windowed** mode (exclusive fullscreen can show as a black screen). Or add it
+   to **Games** in the host window once, and then any laptop can start it: the laptop shows the game list whenever
+   nothing is running (**F4** shows it any time).
 2. Start the game's split-screen / local co-op mode. Each laptop is a controller, so "press A to join" works from each laptop.
 3. On each laptop press **F1** (or **F2** repeatedly) and pick that player's part of the screen.
 4. Click the game on the laptop to aim with the mouse. **F1** frees the pointer again.
@@ -95,6 +101,7 @@ On a Mac keyboard, hold **fn** for F1, F2, F3 and F11.
 | **Game supports only controllers** | Nothing special: every laptop, keyboard and controller already shows up as an Xbox controller on the PC. |
 | **3–4 players** | Any mix of laptops and controllers up to 4. Use quarters (*Top-left*, *Top-right*, …) for 4-way split screen. |
 | **Friend in another house** | The PC and the friend's laptop join Tailscale (same account, or share the PC with the friend's account). The friend uses the PC's **Tailscale** address shown in the host window. The laptop picks **Smooth** mode by itself. On slower internet, set **Video quality** on the PC to 5 or 10 Mbps. |
+| **Nobody at the PC** | Add the games to **Games** in the host window. Make the virtual screen the **main screen** so games open on it. The laptops then pick, start and close games themselves. |
 | **PC + 1 laptop (2 players)** | On the PC, play with a controller, or tick **Add this PC as a player** to use its keyboard and mouse (press **F8** in the game). Open **Play here** and pick *Top half*; the laptop picks *Bottom half*. |
 
 The host window lists every player with their slot (**P1–P4**). Players from one laptop show as "Name", "Name (2)", and so on.
@@ -107,6 +114,7 @@ The laptop's **F1** menu shows which PC player each of its controllers became.
 | **F1** | Menu: view, players on this laptop, controls, connection mode, fullscreen, forget this PC. Also frees the mouse. |
 | **F2** | Next view (full → left → right → top → bottom → quarters) |
 | **F3** | Stats: delay (RTT), fps, bitrate, frame buffer, mode, which part the PC sends, whether it goes through Tailscale |
+| **F4** | Games on the PC: start one (it starts on the PC for everyone). The list also opens by itself while no game runs. |
 | **F11** | Fullscreen |
 
 **Shooter layout** (the default). Click the game first so the mouse aims:
@@ -125,6 +133,13 @@ LB/RB, Enter/Tab are Start/Back, Shift/Ctrl are the stick clicks, 1–4 the d-pa
 
 **F1 → Controls** switches layouts, sets **mouse sensitivity**, the **game dead zone** (raise it if slow mouse moves do
 nothing in the game) and **invert Y**. **Change keys** lets you put any control on any key or mouse button.
+
+**Profiles:** set up the keys and mouse the way you like for a game, type a name (e.g. *Black Ops*) and click **Save
+current keys as profile**. Your profiles appear as buttons above the layouts: one click switches every key and mouse
+setting. Saving with an existing name updates that profile, ✕ deletes it. Profiles stay on that laptop.
+
+**F1 → Games on the PC** shows the game list too, which game runs, and **Close game** (click twice to confirm). If a
+game doesn't close (no window, stuck), **Force close** appears after 10 seconds; it ends the game without saving.
 
 The mouse becomes the controller's right stick, so aiming feels like a controller with very fast thumbs rather than a
 real mouse (the game decides the top turning speed). Games with controller aim assist help.
@@ -146,6 +161,8 @@ frames. Changing it restarts the app (it reconnects by itself).
 - **Players**: P1–P4, connected or reconnecting, and **Kick laptop**. Under each laptop, live stats: picture size, fps,
   Mbps, delay, packet loss, and what holds quality back (for example *held back by bandwidth · upload ≈ 6 Mbps*:
   the PC's internet upload is the limit, so lower **Video quality**).
+- **Games**: the game library (below).
+- **Virtual screen**: install it, turn it on/off, pick its size, make it the main screen (below).
 - **Play on this PC too**: **Play here** and the PC's **keyboard and mouse as a controller** (below).
 - **Paired laptops**: **Forget** removes a laptop for good (it needs the PIN again).
 - **Stop everything** (or **Ctrl+Alt+Shift+K**): disconnects everyone, unplugs every virtual controller and blocks new
@@ -167,26 +184,57 @@ monitor. It never takes the game's keyboard focus, and the laptops never see it.
 On one monitor it covers the game (you see your own half full size); with a virtual screen it goes on your real monitor
 while the game runs on the virtual one.
 
-## Custom resolution (e.g. 1920×2160)
+## Game library
+
+Drag games onto the host window (anywhere), or click **Browse…**. It takes:
+
+- a game's **.exe**,
+- a desktop shortcut (**.lnk**), including its extra settings (for example `+set fs_game mp_with_bots`, or an emulator
+  command line that opens a specific game),
+- a **Steam** or **Epic** desktop shortcut (**.url**).
+
+Each game gets its icon and a name (click the name to rename it; ↑/↓ reorder; ✕ removes it from the list, the game stays
+installed). The list holds up to 30 games.
+
+Laptops get the list (names and icons only, never paths). While no game runs, each laptop shows it by itself; **F4**
+shows it any time. Clicking a game starts it on the PC. The PC watches the game's folder, so it knows when the game is
+running (even if someone started it from the desktop) and when it has closed, and can close it: first politely (like
+clicking its ✕, so it can save), then by force if a player asks. For a launcher shortcut where the PC can't find the
+game's folder, it says so in the list; such a game counts as running until someone marks it as closed.
+
+While a game runs, starting another one is refused until the first is closed, so two games never fight over the controllers.
+Untick **Laptops can start and close games** to keep the list visible but let only the PC start and close games.
+
+Games open on Windows' **main screen**. To have them open on the virtual screen, use **Make the virtual screen the main screen**.
+
+## Virtual screen (custom resolution, e.g. 1920×2160)
 
 Your monitor can't show 1920×2160, but a **virtual screen** can. The game runs there and Couch Stream captures it.
 With a top/bottom split, each player then gets a full 1920×1080 picture.
 
-1. In an **administrator** PowerShell, in the Couch Stream folder:
-   `powershell -ExecutionPolicy Bypass -File scripts\setup-virtual-display.ps1`
-   It installs the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (via winget),
-   adds 1920×2160 to it and switches the virtual screen to it. Other sizes: `-Width 3840 -Height 1080` (left/right split),
-   `-Width 3840 -Height 2160` (four 1920×1080 quarters).
-2. Move the game to the virtual screen (**Win+Shift+←/→**) and set it to borderless at 1920×2160.
-3. In the host, set **Capture** to the virtual screen.
-4. Laptops pick *Top half* / *Bottom half*. On the PC, open **Play here** to see your half on your real monitor.
+1. In the host window, under **Virtual screen**, click **Install it**. The host downloads the free, open-source
+   [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) installer from its GitHub release,
+   checks it is exactly the expected file, and runs it. Windows asks for admin (**Yes**) and then
+   *"Would you like to install this device software?"* (**Install**). This is needed only once.
+2. Click a size: **1920×1080** (one player), **1920×2160** (2 players, top/bottom), **3840×1080** (2 players, side by
+   side), **3840×2160** (4 players), or type a **custom size**. The virtual screen switches to it, and the host starts
+   capturing it. No admin needed for this.
+3. Optional: **Make the virtual screen the main screen**, so games (and games started from a laptop) open there.
+   **Make my real monitor the main screen again** undoes it.
+4. Run the game on the virtual screen, borderless, at that size (or move it there with **Win+Shift+←/→**).
+5. Laptops pick *Top half* / *Bottom half*. On the PC, open **Play here** to see your half on your real monitor.
 
-The mouse can wander onto the virtual screen. If the game cares, keep it inside with the PC keyboard/mouse player (F8),
-which holds the pointer still. Remove the driver with `winget uninstall --id VirtualDrivers.Virtual-Display-Driver`.
+**Turn off** removes the virtual screen until you turn it on again (at the same size). The mouse can wander onto the
+virtual screen; if the game cares, use the PC keyboard/mouse player (F8), which holds the pointer still. Remove the
+driver from Windows Settings → Apps → *Virtual Display Driver*. Without the host window, the same is possible from an
+admin PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\setup-virtual-display.ps1 -Width 1920 -Height 2160`.
 
 ## Safety
 
-- Laptops can only send controller state. Nothing a laptop does can move the PC's mouse, type on its keyboard or start programs.
+- Laptops can only send controller state. Nothing a laptop does can move the PC's mouse or type on its keyboard.
+- The only programs a laptop can start are the games in the host's **Games** list, by the list's own id (a laptop never
+  sends a path or a command), and only while **Laptops can start and close games** is ticked. It can only close a game
+  from that list, and only the programs inside that game's own folder (never Windows, Program Files or a launcher's folder).
 - The PC keyboard/mouse player only grabs input after **F8** is pressed on the PC itself, and lets go on F8, when another
   window comes to the front, on the kill switch, and when the host closes. Its helper (`couch-kbm.exe`) only talks to
   the host app over a pipe.
@@ -212,7 +260,12 @@ which holds the pointer still. Remove the driver with `winget uninstall --id Vir
 | Mouse doesn't aim on the laptop | Click the game picture once (the pointer disappears). F1 or switching apps frees it. |
 | "The keyboard/mouse helper stopped" | Antivirus may block `couch-kbm.exe` (it reads the keyboard while you play). Allow it, then untick and tick **Add this PC as a player**. |
 | F1/F2 don't open the Play here menu | Another app owns those keys. Use the host window's view list instead. |
-| The virtual screen isn't in the Capture list | Open the list again (it refreshes), or run the setup script again. |
+| The virtual screen isn't in the Capture list | Open the list again (it refreshes). Check **Virtual screen** says *On*. |
+| Virtual screen: "the driver is not running" / *Install it again* | Windows' device prompt was declined (or never answered). Click **Install it again** and choose **Install** in the *"Would you like to install this device software?"* box. If you did, restart the PC once. |
+| Virtual screen: install seems stuck | Look for the Windows *"Would you like to install this device software?"* box (it can hide behind other windows or blink in the taskbar) and click **Install**. |
+| A game started from a laptop opens on the real monitor | Make the virtual screen the main screen, or move the game there once (many games remember the screen). |
+| "has no window to close" | The game runs without a window the PC can ask to close: use **Force close** (unsaved progress is lost). |
+| A Steam game shows "can't see when it runs" | Steam didn't report its folder. Drag the game's .exe in instead (from Steam: right-click → Manage → Browse local files). |
 | Codes don't match when pairing | Check the address. If it's right, don't continue: something on the network is pretending to be the PC. |
 | A real Xbox controller plugged into the PC takes "Player 1" | Unplug it, or pick the matching player in the game. Windows allows 4 Xbox controllers in total, real and virtual together. |
 | Windows/macOS refuses to open the installer | See **Downloads** above (unsigned app warnings). |
@@ -242,7 +295,7 @@ npm run dist:host         # apps/host/dist/Couch-Stream-Host-Setup-*.exe
 npm run dist:client:win   # apps/client/dist/Couch-Stream-Setup-*.exe
 npm run dist:client:mac   # apps/client/dist/*.dmg (on a Mac)
 npm run share:client -- <tailscale-device>   # send the laptop installer via Taildrop
-npm run build:kbm         # rebuild couch-kbm.exe (C# compiler that ships with Windows; dev:host/dist:host do it too)
+npm run build:kbm         # rebuild couch-kbm.exe and couch-helper.exe (C# compiler that ships with Windows; dev:host/dist:host do it too)
 ```
 
 **Releasing a version:** bump `version` in `apps/host/package.json` and `apps/client/package.json`, commit, then
@@ -252,7 +305,8 @@ npm run build:kbm         # rebuild couch-kbm.exe (C# compiler that ships with W
 
 **Layout:** `packages/shared` (pad state, input wire format, signaling messages, view math, keyboard/mouse bindings and
 mouse-to-stick), `apps/host` (Electron, Windows: capture, per-laptop cropping, WebRTC, WSS signaling, PIN pairing, ViGEm
-pads, Play here window, `native/couch-kbm.cs` keyboard/mouse helper), `apps/client` (Electron, Windows/macOS: pairing,
+pads, Play here window, game library, virtual screen, `native/couch-kbm.cs` keyboard/mouse helper, `native/couch-helper.cs`
+display modes / virtual display driver pipe / finding and closing game processes), `apps/client` (Electron, Windows/macOS: pairing,
 certificate pinning, views, keyboard/mouse/controller input, several players per laptop, latency mode). Design: `docs/superpowers/specs/2026-11-27-couch-stream-design.md`.
 
 **Input format:** every 8 ms (and at least every 100 ms) the laptop sends one packet with the full state of each of its players:

@@ -14,13 +14,26 @@ import {
   videoLayout,
   type ClientMsg,
   type DenyReason,
+  type GameInfo,
+  type GameState,
   type LayoutName,
   type PadTarget,
   type ViewMode,
 } from '@couch/shared';
 import { authority, parseAddress, type ClientApi, type Fit, type HostRecord, type LatencyInfo, type LatencySetting } from '../common/ipc';
 import { Connection } from './connection';
-import { KeyTracker, WheelPulses, bindingsOf, parseControls, usesMouse } from './input/keyboard';
+import {
+  KeyTracker,
+  WheelPulses,
+  bindingsOf,
+  parseControls,
+  parseProfiles,
+  removeProfile,
+  sameControls,
+  upsertProfile,
+  usesMouse,
+  type ControlProfile,
+} from './input/keyboard';
 import { gamepadToPad } from './input/gamepad';
 import { PadAssigner } from './input/assign';
 import { InputSender } from './input/sender';
@@ -35,7 +48,9 @@ declare global {
 const api = window.client;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const RETRY_MS = 2000;
-const PASSTHROUGH_KEYS = new Set(['F1', 'F2', 'F3', 'F11']);
+const PASSTHROUGH_KEYS = new Set(['F1', 'F2', 'F3', 'F4', 'F11']);
+/** After asking a game to close, offer "force close" once it has had this long. */
+const FORCE_CLOSE_AFTER_MS = 10_000;
 
 type Screen = 'connect' | 'confirm' | 'play';
 
@@ -54,6 +69,15 @@ let pcSlots: number[] = [];
 /** The part of the screen the PC actually sends us (null: an older host that always sends everything). */
 let hostCrop: ViewMode | null = null;
 let controls = parseControls(localStorage.getItem('controls'));
+let profiles: ControlProfile[] = parseProfiles(localStorage.getItem('controlProfiles'));
+/** The PC's game library and what runs there (empty / null with an older host). */
+let games: GameInfo[] = [];
+let gameState: GameState | null = null;
+let pickerOpen = false;
+/** The player hid the picker; it comes back when the next game ends. */
+let pickerDismissed = false;
+let closingSince = 0;
+let confirmClose = false;
 const stick = new MouseStick(controls.aim);
 const wheel = new WheelPulses();
 let latency: LatencyInfo | null = null;
@@ -81,6 +105,8 @@ function show(s: Screen): void {
 function overlay(text: string | null, actions: { label: string; run: () => void }[] = []): void {
   const o = $('overlay');
   o.hidden = text === null;
+  // Connection messages come first; the game picker waits until the picture is back.
+  if (text !== null && pickerOpen) updatePicker(false);
   $('overlay-text').textContent = text ?? '';
   $('overlay-actions').replaceChildren(
     ...actions.map((a) => {
@@ -147,6 +173,10 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
   dc = null;
   pcSlots = [];
   hostCrop = null;
+  games = [];
+  gameState = null;
+  pickerDismissed = false;
+  updatePicker();
   sender.reset();
   stats.reset();
   show('play');
@@ -172,6 +202,22 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
       layout();
       if (menuOpen) renderMenu();
     },
+    onLibrary: (list) => {
+      games = list;
+      renderGames();
+      updatePicker();
+    },
+    onGame: (st) => {
+      const before = gameState;
+      gameState = st;
+      if (st.phase === 'closing' && before?.phase !== 'closing') closingSince = performance.now();
+      if (st.phase !== 'running') confirmClose = false;
+      // A game just ended (or the library opened up): show the picker again.
+      if (st.phase === 'idle' && before && before.phase !== 'idle') pickerDismissed = false;
+      renderGames();
+      updatePicker();
+    },
+    onNotice: (text) => toast(text, 4500),
     onSlots: (slots) => {
       pcSlots = slots;
       renderSlots();
@@ -192,6 +238,7 @@ function startConnection(address: string, hello: ClientMsg, pairing = false): vo
       overlay(null);
       layout();
       showHint();
+      updatePicker();
     },
     onInputChannel: (channel) => {
       dc = channel;
@@ -315,6 +362,7 @@ function renderMenu(): void {
   );
   renderPlayers();
   renderControls();
+  renderGames();
   $('fit-contain').classList.toggle('active', fit === 'contain');
   $('fit-stretch').classList.toggle('active', fit === 'stretch');
 }
@@ -323,6 +371,7 @@ function setMenu(open: boolean): void {
   menuOpen = open;
   $('menu').hidden = !open;
   rebindTarget = null;
+  updatePicker();
   if (open) {
     document.body.classList.remove('hide-cursor');
     if (document.pointerLockElement) document.exitPointerLock();
@@ -399,8 +448,22 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return api.toggleFullscreen();
   }
+  if (e.code === 'F4') {
+    e.preventDefault();
+    if (games.length === 0) return toast('The PC has no games in its library yet.');
+    if (menuOpen) setMenu(false);
+    pickerDismissed = pickerOpen;
+    return updatePicker(!pickerOpen);
+  }
   if (menuOpen) {
     if (e.code === 'Escape') setMenu(false);
+    return;
+  }
+  if (pickerOpen) {
+    if (e.code === 'Escape') {
+      pickerDismissed = true;
+      updatePicker();
+    }
     return;
   }
   if (PASSTHROUGH_KEYS.has(e.code)) return;
@@ -438,7 +501,7 @@ window.addEventListener('mousedown', (e) => {
     e.preventDefault();
     return finishRebind(waiting ? `Mouse${e.button}` : null);
   }
-  if (menuOpen) return;
+  if (menuOpen || pickerOpen) return;
   if (pointerLocked()) {
     e.preventDefault();
     tracker.down(`Mouse${e.button}`);
@@ -451,7 +514,7 @@ window.addEventListener('contextmenu', (e) => {
   if (screen === 'play') e.preventDefault();
 });
 window.addEventListener('mousemove', (e) => {
-  if (pointerLocked() && !menuOpen) stick.move(e.movementX, e.movementY);
+  if (pointerLocked() && !menuOpen && !pickerOpen) stick.move(e.movementX, e.movementY);
 });
 window.addEventListener(
   'wheel',
@@ -472,7 +535,7 @@ document.addEventListener('pointerlockchange', () => {
   for (const k of [...tracker.pressed]) if (k.startsWith('Mouse')) tracker.up(k);
   wheel.clear();
   stick.reset();
-  if (screen === 'play' && !menuOpen && usesMouse(controls)) toast('Click the game to aim with the mouse');
+  if (screen === 'play' && !menuOpen && !pickerOpen && usesMouse(controls)) toast('Click the game to aim with the mouse');
 });
 
 const connectedPads = (): Gamepad[] => [...navigator.getGamepads()].filter((g): g is Gamepad => !!g && g.connected);
@@ -486,7 +549,7 @@ setInterval(() => {
   }
   if (dc?.readyState !== 'open') return;
   // Input only counts while this window has focus, so nothing is pressed "by accident" in the background.
-  const active = !menuOpen && document.hasFocus();
+  const active = !menuOpen && !pickerOpen && document.hasFocus();
   let keys = NEUTRAL;
   if (active) {
     const now = performance.now();
@@ -580,7 +643,58 @@ function finishRebind(code: string | null): void {
   renderControls();
 }
 
+function renderProfiles(): void {
+  $('profiles').replaceChildren(
+    ...profiles.map((p) => {
+      const pick = document.createElement('button');
+      pick.className = `seg${sameControls(p.config, controls) ? ' active' : ''}`;
+      pick.textContent = p.name;
+      pick.title = 'Use these keys and mouse settings';
+      pick.onclick = () => {
+        controls = { layout: p.config.layout, custom: p.config.custom ? { ...p.config.custom } : null, aim: { ...p.config.aim } };
+        saveControls();
+        renderControls();
+        toast(`Controls: ${p.name}`);
+      };
+      const del = document.createElement('button');
+      del.className = 'del';
+      del.textContent = '✕';
+      del.title = `Delete the profile "${p.name}"`;
+      del.onclick = () => {
+        profiles = removeProfile(profiles, p.name);
+        localStorage.setItem('controlProfiles', JSON.stringify(profiles));
+        renderControls();
+      };
+      const wrap = document.createElement('span');
+      wrap.className = 'profile';
+      wrap.append(pick, del);
+      return wrap;
+    }),
+  );
+}
+
+$('profile-save').onclick = () => {
+  const input = $<HTMLInputElement>('profile-name');
+  const name = input.value.trim() || profiles.find((p) => sameControls(p.config, controls))?.name || '';
+  if (!name) {
+    input.focus();
+    return toast('Type a name for the profile first.');
+  }
+  const next = upsertProfile(profiles, name, controls);
+  if (!next) return toast(profiles.length >= 20 ? 'You have 20 profiles already. Delete one first.' : 'That name does not work. Use up to 32 letters.');
+  const replaced = profiles.some((p) => p.name.toLowerCase() === name.toLowerCase());
+  profiles = next;
+  localStorage.setItem('controlProfiles', JSON.stringify(profiles));
+  input.value = '';
+  renderControls();
+  toast(replaced ? `Updated the profile "${name}"` : `Saved the profile "${name}"`);
+};
+$('profile-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('profile-save').click();
+});
+
 function renderControls(): void {
+  renderProfiles();
   $('layout-shooter').classList.toggle('active', controls.layout === 'shooter');
   $('layout-classic').classList.toggle('active', controls.layout === 'classic');
   $('layout-custom').hidden = controls.custom === null;
@@ -653,15 +767,115 @@ for (const m of ['auto', 'lowest', 'smooth'] as const) {
   };
 }
 
+// ---------------- games on the PC (F4) ----------------
+
+function gameTile(g: GameInfo): HTMLButtonElement {
+  const b = document.createElement('button');
+  const cur = gameState && gameState.phase !== 'idle' && gameState.id === g.id;
+  b.className = `game-tile${cur ? ' current' : ''}`;
+  const icon = g.icon ? Object.assign(document.createElement('img'), { src: g.icon, alt: '' }) : Object.assign(document.createElement('span'), { className: 'noicon', textContent: g.name.slice(0, 1).toUpperCase() });
+  const name = document.createElement('span');
+  name.textContent = cur ? `${g.name} · ${PHASE_LABEL[gameState!.phase]}` : g.name;
+  b.append(icon, name);
+  b.title = cur ? `${g.name} is ${PHASE_LABEL[gameState!.phase].toLowerCase()}` : `Start ${g.name} on the PC`;
+  b.disabled = !gameState?.canLaunch || !!cur;
+  b.onclick = () => launch(g);
+  return b;
+}
+
+const PHASE_LABEL: Record<GameState['phase'], string> = { idle: '', starting: 'Starting…', running: 'Running', closing: 'Closing…' };
+
+function launch(g: GameInfo): void {
+  if (!conn) return;
+  conn.send({ t: 'launch', id: g.id });
+  pickerDismissed = true;
+  updatePicker();
+  toast(`Asking the PC to start ${g.name}…`);
+}
+
+function renderGames(): void {
+  $('menu-games-box').hidden = games.length === 0;
+  $('menu-games').replaceChildren(...games.map(gameTile));
+  $('picker-games').replaceChildren(...games.map(gameTile));
+  const st = gameState;
+  const cur = st && st.phase !== 'idle' ? games.find((g) => g.id === st.id) : undefined;
+  const now = $('menu-game-now');
+  const parts: HTMLElement[] = [];
+  if (cur && st) {
+    const label = document.createElement('span');
+    label.textContent = `${PHASE_LABEL[st.phase].replace('…', '')}: ${cur.name}`;
+    parts.push(label);
+    if (st.canLaunch && st.tracked) {
+      const close = document.createElement('button');
+      close.className = 'ghost';
+      close.textContent = confirmClose ? `Really close ${cur.name}?` : 'Close game';
+      close.onclick = () => {
+        if (!confirmClose) {
+          confirmClose = true;
+          return renderGames();
+        }
+        confirmClose = false;
+        conn?.send({ t: 'close-game', force: false });
+        renderGames();
+      };
+      parts.push(close);
+      if (st.phase === 'closing' && performance.now() - closingSince > FORCE_CLOSE_AFTER_MS) {
+        const force = document.createElement('button');
+        force.className = 'ghost';
+        force.textContent = 'Force close (unsaved progress is lost)';
+        force.onclick = () => conn?.send({ t: 'close-game', force: true });
+        parts.push(force);
+      }
+    } else if (st.canLaunch && !st.tracked) {
+      const done = document.createElement('button');
+      done.className = 'ghost';
+      done.textContent = 'It is closed, show the games';
+      done.title = 'The PC cannot see this game, so tell it when the game is closed';
+      done.onclick = () => conn?.send({ t: 'close-game', force: false });
+      parts.push(done);
+    }
+  }
+  now.replaceChildren(...parts);
+  $('picker-note').textContent = !st?.canLaunch
+    ? 'The PC does not let laptops start games right now.'
+    : cur
+      ? `${cur.name} is ${PHASE_LABEL[st!.phase].toLowerCase().replace('…', '')}. Pick another to switch after closing it (F1).`
+      : 'Everyone sees the same game: it starts on the PC, and each laptop shows its own part of the screen.';
+}
+
+/** Shows the picker when nothing runs on the PC (or when asked with F4), unless the player hid it. */
+function updatePicker(force?: boolean): void {
+  const live = screen === 'play' && $('overlay').hidden && games.length > 0;
+  const idle = !gameState || gameState.phase === 'idle';
+  const show = live && !menuOpen && (force ?? (idle && !pickerDismissed && !!gameState));
+  if (show === pickerOpen) return;
+  pickerOpen = show;
+  $('picker').hidden = !show;
+  if (show) {
+    renderGames();
+    tracker.clear();
+    document.body.classList.remove('hide-cursor');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+}
+$('picker-hide').onclick = () => {
+  pickerDismissed = true;
+  updatePicker();
+};
+// The "force close" offer appears after a while: refresh the menu while a game is closing.
+setInterval(() => {
+  if (gameState?.phase === 'closing' && (menuOpen || pickerOpen)) renderGames();
+}, 1000);
+
 // ---------------- toast + cursor ----------------
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
-function toast(text: string): void {
+function toast(text: string, ms = 2500): void {
   const t = $('toast');
   t.textContent = text;
   t.classList.add('visible');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('visible'), 2500);
+  toastTimer = setTimeout(() => t.classList.remove('visible'), ms);
 }
 
 // Hide the mouse pointer over the game after 2 s without movement; it comes back on any move.
@@ -670,7 +884,7 @@ window.addEventListener('mousemove', () => {
   document.body.classList.remove('hide-cursor');
   if (cursorTimer) clearTimeout(cursorTimer);
   cursorTimer = setTimeout(() => {
-    if (screen === 'play' && !menuOpen) document.body.classList.add('hide-cursor');
+    if (screen === 'play' && !menuOpen && !pickerOpen) document.body.classList.add('hide-cursor');
   }, 2000);
 });
 

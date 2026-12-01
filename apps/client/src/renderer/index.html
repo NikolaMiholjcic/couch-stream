@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; connect-src 'self' wss: ws://localhost:*"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' wss: ws://localhost:*"
     />
     <title>Couch Stream</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -44,13 +44,29 @@
         </div>
       </div>
 
-      <div id="hint" class="hint"><span id="slot"></span> · click to aim with the mouse · <kbd>F1</kbd> menu · <kbd>F2</kbd> next view · <kbd>F3</kbd> stats · <kbd>F11</kbd> fullscreen</div>
+      <div id="picker" class="picker" hidden>
+        <div class="card">
+          <h2>Pick a game <span class="muted small">· it starts on the PC for everyone</span></h2>
+          <div id="picker-games" class="game-grid"></div>
+          <p id="picker-note" class="muted small"></p>
+          <div class="buttons">
+            <button id="picker-hide" class="ghost">Hide (<kbd>F4</kbd> shows it again)</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="hint" class="hint"><span id="slot"></span> · click to aim with the mouse · <kbd>F1</kbd> menu · <kbd>F2</kbd> next view · <kbd>F3</kbd> stats · <kbd>F4</kbd> games · <kbd>F11</kbd> fullscreen</div>
 
       <div id="stats" class="stats" hidden></div>
       <div id="toast" class="toast"></div>
 
       <div id="menu" class="menu" hidden>
         <div class="card">
+          <div id="menu-games-box">
+            <h2>Games on the PC <span class="muted small">(F4)</span></h2>
+            <div id="menu-game-now" class="game-now small"></div>
+            <div id="menu-games" class="game-grid compact"></div>
+          </div>
           <h2>What this laptop shows <span class="muted small">(F2 cycles)</span></h2>
           <div id="views" class="views"></div>
           <div class="buttons">
@@ -65,6 +81,12 @@
             <button id="remove-player" class="ghost">Remove last player</button>
           </div>
           <h2>Controls</h2>
+          <div id="profiles" class="buttons tight profiles"></div>
+          <div class="buttons tight">
+            <input id="profile-name" class="profile-name" maxlength="32" placeholder="Profile name, e.g. Black Ops" spellcheck="false" />
+            <button id="profile-save" class="ghost">Save current keys as profile</button>
+          </div>
+          <p class="muted small">Profiles keep your keys and mouse settings on this laptop. Click one to switch to it.</p>
           <div class="buttons tight">
             <button id="layout-shooter" class="seg">Shooter: mouse aims</button>
             <button id="layout-classic" class="seg">Keyboard only</button>

@@ -1,3 +1,4 @@
+import { cleanNotice, isGameId, parseGameList, parseGameState, type GameInfo, type GameState } from './games';
 import { isViewMode, type ViewMode } from './view';
 
 export interface IceCandidate {
@@ -13,7 +14,11 @@ export type ClientMsg =
   | { t: 'ice'; candidate: IceCandidate }
   | { t: 'leave' }
   /** The part of the screen this laptop shows. The host may then send only that part. */
-  | { t: 'view'; mode: ViewMode };
+  | { t: 'view'; mode: ViewMode }
+  /** Start this game from the host's library. */
+  | { t: 'launch'; id: string }
+  /** Close the running library game. force = end it without letting it save. */
+  | { t: 'close-game'; force: boolean };
 
 export type DenyReason = 'bad-pin' | 'locked' | 'unknown-device' | 'full' | 'paused';
 export const DENY_REASONS: readonly DenyReason[] = ['bad-pin', 'locked', 'unknown-device', 'full', 'paused'];
@@ -28,9 +33,17 @@ export type HostMsg =
   | { t: 'ice'; candidate: IceCandidate }
   | { t: 'kicked' }
   /** The host now sends only this part of the screen to this laptop ('full' = the whole screen). */
-  | { t: 'view'; mode: ViewMode };
+  | { t: 'view'; mode: ViewMode }
+  /** The host's game library (sent on connect and whenever it changes). */
+  | { t: 'library'; games: GameInfo[] }
+  /** Which library game runs right now. */
+  | { t: 'game'; state: GameState }
+  /** A short message to show the player, e.g. why a game did not start. */
+  | { t: 'notice'; text: string };
 
 export const MAX_RAW_MSG = 32_768;
+/** Host messages may carry the library's icons. */
+export const MAX_HOST_MSG = 1_000_000;
 const MAX_SDP = 20_000;
 const MAX_ID = 64;
 const MAX_CANDIDATE = 2_048;
@@ -38,8 +51,8 @@ const MAX_NAME = 32;
 
 type Obj = Record<string, unknown>;
 
-function parseObj(raw: string): Obj | null {
-  if (typeof raw !== 'string' || raw.length > MAX_RAW_MSG) return null;
+function parseObj(raw: string, max = MAX_RAW_MSG): Obj | null {
+  if (typeof raw !== 'string' || raw.length > max) return null;
   let v: unknown;
   try {
     v = JSON.parse(raw);
@@ -101,13 +114,17 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       return { t: 'leave' };
     case 'view':
       return isViewMode(o.mode) ? { t: 'view', mode: o.mode } : null;
+    case 'launch':
+      return isGameId(o.id) ? { t: 'launch', id: o.id } : null;
+    case 'close-game':
+      return { t: 'close-game', force: o.force === true };
     default:
       return null;
   }
 }
 
 export function parseHostMsg(raw: string): HostMsg | null {
-  const o = parseObj(raw);
+  const o = parseObj(raw, MAX_HOST_MSG);
   if (!o) return null;
   switch (o.t) {
     case 'paired':
@@ -138,6 +155,18 @@ export function parseHostMsg(raw: string): HostMsg | null {
       return { t: 'kicked' };
     case 'view':
       return isViewMode(o.mode) ? { t: 'view', mode: o.mode } : null;
+    case 'library': {
+      const games = parseGameList(o.games);
+      return games ? { t: 'library', games } : null;
+    }
+    case 'game': {
+      const state = parseGameState(o.state);
+      return state ? { t: 'game', state } : null;
+    }
+    case 'notice': {
+      const text = cleanNotice(o.text);
+      return text ? { t: 'notice', text } : null;
+    }
     default:
       return null;
   }

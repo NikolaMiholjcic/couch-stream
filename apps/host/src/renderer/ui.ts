@@ -208,6 +208,188 @@ function renderAimOutputs(a: MouseAimSettings): void {
   $('aim-dz-v').textContent = `${Math.round(a.antiDeadzone * 100)}%`;
 }
 
+// ---------- virtual screen ----------
+
+const VS_SIZES: { w: number; h: number; note: string }[] = [
+  { w: 1920, h: 1080, note: 'one player' },
+  { w: 1920, h: 2160, note: '2 players, top/bottom' },
+  { w: 3840, h: 1080, note: '2 players, side by side' },
+  { w: 3840, h: 2160, note: '4 players' },
+];
+
+$('vs-install').onclick = () => api.vscreenInstall();
+$('vs-toggle').onclick = () => api.vscreenSet({ on: !last?.vscreen.on });
+$('vs-apply').onclick = () => {
+  const w = Number($<HTMLInputElement>('vs-w').value);
+  const h = Number($<HTMLInputElement>('vs-h').value);
+  api.vscreenSet({ width: w - (w % 2), height: h - (h % 2) });
+};
+$('vs-primary').onclick = () => api.vscreenPrimary(!last?.vscreen.primary);
+
+function renderVScreen(s: HostState): void {
+  const v = s.vscreen;
+  $('vs-unsupported').hidden = v.supported;
+  const ready = v.installed && v.running;
+  $('vs-missing').hidden = !v.supported || ready;
+  $('vs-ready').hidden = !v.supported || !ready;
+  $('vs-missing-text').textContent = v.installed
+    ? 'The Virtual Display Driver is on this PC but Windows has not loaded it (its install prompt was declined, or the PC needs a restart).'
+    : 'It uses the free, open-source Virtual Display Driver, which is not installed yet.';
+  $('vs-install').textContent = v.installed ? 'Install it again (Windows asks for admin)' : 'Install it (Windows asks for admin once)';
+  $<HTMLButtonElement>('vs-install').disabled = v.busy !== null;
+  $('vs-busy').hidden = v.busy === null;
+  $('vs-busy').textContent = v.busy ?? '';
+  $('vs-error').hidden = v.error === null;
+  $('vs-error').textContent = v.error ?? '';
+  if (!ready) return;
+  const captured = s.sourceKey === 'screen:virtual';
+  $('vs-status').textContent = v.on
+    ? `On: ${v.width}×${v.height}${v.primary ? ' · main screen' : ''}${captured ? ' · laptops see it' : ' · not captured (pick it under Capture)'}`
+    : 'Off';
+  $('vs-status').className = `small ${v.on ? 'ok-text' : 'muted'}`;
+  $('vs-toggle').textContent = v.on ? 'Turn off' : 'Turn on';
+  const busy = v.busy !== null;
+  for (const id of ['vs-toggle', 'vs-apply', 'vs-primary']) $<HTMLButtonElement>(id).disabled = busy;
+  const cur = v.on ? { w: v.width, h: v.height } : { w: v.wanted.width, h: v.wanted.height };
+  $('vs-sizes').replaceChildren(
+    ...VS_SIZES.map((z) =>
+      el(
+        'button',
+        { cls: z.w === cur.w && z.h === cur.h ? 'active' : '', disabled: busy, onclick: () => api.vscreenSet({ width: z.w, height: z.h }) },
+        `${z.w}×${z.h}`,
+        el('small', { textContent: z.note }),
+      ),
+    ),
+  );
+  for (const [id, val] of [['vs-w', cur.w], ['vs-h', cur.h]] as const) {
+    const inp = $<HTMLInputElement>(id);
+    if (document.activeElement !== inp && document.activeElement !== $('vs-w') && document.activeElement !== $('vs-h')) inp.value = String(val);
+  }
+  $('vs-primary').textContent = v.primary ? 'Make my real monitor the main screen again' : 'Make the virtual screen the main screen';
+  $<HTMLButtonElement>('vs-primary').disabled = busy || !v.on;
+}
+
+// ---------- game library ----------
+
+let gamesKey = '';
+let renaming: string | null = null;
+
+function showProblems(list: string[]): void {
+  const box = $('games-problems');
+  box.hidden = list.length === 0;
+  box.replaceChildren(...list.map((t) => el('div', { textContent: t })));
+  if (list.length) setTimeout(() => (box.hidden = true), 12_000);
+}
+
+$('games-browse').onclick = () => void api.browseGames().then(showProblems);
+$<HTMLInputElement>('allow-launch').onchange = (e) => api.setAllowLaunch((e.target as HTMLInputElement).checked);
+
+// Drop anywhere on the window: files only, never navigate to them.
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  dragDepth++;
+  document.body.classList.add('dragging');
+});
+window.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) document.body.classList.remove('dragging');
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('dragging');
+  const paths = [...(e.dataTransfer?.files ?? [])].map((f) => api.pathForFile(f)).filter(Boolean);
+  if (paths.length) void api.addGames(paths).then(showProblems);
+});
+
+const PHASE_TEXT: Record<string, string> = { starting: 'Starting', running: 'Running', closing: 'Closing' };
+
+function renderLibrary(s: HostState): void {
+  const L = s.library;
+  $<HTMLInputElement>('allow-launch').checked = L.allowLaunch;
+  const g = L.game;
+  const cur = g.id ? L.games.find((x) => x.id === g.id) : undefined;
+  const now = $('game-now');
+  now.hidden = !cur;
+  if (cur) {
+    const actions: HTMLElement[] = [];
+    if (g.tracked) {
+      actions.push(el('button', { cls: 'ghost mini', textContent: 'Close game', onclick: () => void api.closeGame(false).then((t) => t && showProblems([t])) }));
+      if (g.phase === 'closing' && L.closingForMs > 8000) {
+        actions.push(el('button', { cls: 'ghost mini', textContent: 'Force close', onclick: () => void api.closeGame(true) }));
+      }
+    }
+    actions.push(el('button', { cls: 'ghost mini', textContent: g.tracked ? 'Forget' : 'Mark as closed', title: 'Show the library to laptops again', onclick: () => api.clearGame() }));
+    now.replaceChildren(el('span', { textContent: `${PHASE_TEXT[g.phase] ?? ''}: ${cur.name} ` }), ...actions);
+    now.className = `status-line small ${g.phase === 'running' ? 'ok' : ''}`;
+  }
+
+  const key = JSON.stringify([L.games.map((x) => [x.id, x.name, x.tracked]), g, L.allowLaunch, renaming]);
+  if (key === gamesKey) return;
+  gamesKey = key;
+  const list = $('games');
+  if (L.games.length === 0) {
+    list.replaceChildren(el('li', { cls: 'muted small', textContent: 'No games yet. Laptops see this list when nothing is running and can start any game on it.' }));
+    return;
+  }
+  list.replaceChildren(
+    ...L.games.map((x, i) => {
+      const icon = x.icon ? el('img', { src: x.icon, alt: '' }) : el('span', { cls: 'noicon', textContent: x.name.slice(0, 1).toUpperCase() });
+      const title =
+        renaming === x.id
+          ? (() => {
+              const inp = el('input', { value: x.name, maxLength: 60 });
+              const done = (save: boolean) => {
+                if (renaming !== x.id) return;
+                renaming = null;
+                if (save && inp.value.trim()) api.renameGame(x.id, inp.value.trim());
+                gamesKey = '';
+                if (last) renderLibrary(last);
+              };
+              inp.onkeydown = (e) => {
+                if (e.key === 'Enter') done(true);
+                if (e.key === 'Escape') done(false);
+              };
+              inp.onblur = () => done(true);
+              setTimeout(() => inp.select(), 0);
+              return inp;
+            })()
+          : el('b', {
+              textContent: x.name,
+              title: 'Click to rename',
+              onclick: () => {
+                renaming = x.id;
+                gamesKey = '';
+                if (last) renderLibrary(last);
+              },
+            });
+      const sub = el('span', {
+        cls: 'muted small',
+        textContent: x.tracked ? '' : 'The PC cannot see when this one runs, so it cannot close it.',
+        title: x.where,
+      });
+      const isCur = g.id === x.id && g.phase !== 'idle';
+      return el(
+        'li',
+        { cls: isCur ? 'current' : '', title: x.where },
+        icon,
+        el('span', { cls: 'gname' }, title, sub),
+        el('button', {
+          cls: 'mini',
+          textContent: isCur ? (PHASE_TEXT[g.phase] ?? 'Start') : 'Start',
+          disabled: isCur,
+          onclick: () => void api.launchGame(x.id).then((t) => t && !t.startsWith('Starting') && showProblems([t])),
+        }),
+        el('button', { cls: 'ghost mini', textContent: '↑', title: 'Move up', disabled: i === 0, onclick: () => api.moveGame(x.id, -1) }),
+        el('button', { cls: 'ghost mini', textContent: '↓', title: 'Move down', disabled: i === L.games.length - 1, onclick: () => api.moveGame(x.id, 1) }),
+        el('button', { cls: 'ghost mini', textContent: '✕', title: 'Remove from the library (the game itself stays installed)', onclick: () => api.removeGame(x.id) }),
+      );
+    }),
+  );
+}
+
 // ---------- buttons ----------
 
 $('stop').onclick = () => {
@@ -372,6 +554,9 @@ function render(): void {
   const why = s.pcPlayer.status === 'armed' && s.pcPlayer.detail === 'focus' ? ' (let go: another window came to the front)' : '';
   pcs.textContent = s.pcPlayer.status === 'error' ? s.pcPlayer.detail : `${info.text}${why}`;
   pcs.className = `status-line small ${info.cls}`;
+
+  renderVScreen(s);
+  renderLibrary(s);
 
   const errs = [...s.errors, ...(captureError ? [captureError] : [])];
   const errBox = $('errors');

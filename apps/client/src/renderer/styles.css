@@ -84,3 +84,27 @@ label.slider output { text-align: right; color: var(--muted); font-variant-numer
 .key-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
 .key-row button.key { padding: 3px 8px; font-size: 12px; min-width: 96px; background: #20242c; border-color: var(--line); }
 .key-row button.key.rebinding { border-color: var(--accent); background: #1f2b44; min-width: 0; white-space: normal; }
+
+.picker { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.62); }
+.picker .card { width: min(760px, 94vw); max-height: 92vh; overflow-y: auto; }
+.game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.game-grid.compact { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.game-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; text-align: center;
+  background: #20242c; border-color: var(--line); min-width: 0;
+}
+.game-grid.compact .game-tile { flex-direction: row; padding: 6px 8px; text-align: left; gap: 8px; font-size: 13px; }
+.game-tile img, .game-tile .noicon { width: 56px; height: 56px; object-fit: contain; border-radius: 8px; flex: none; }
+.game-grid.compact .game-tile img, .game-grid.compact .game-tile .noicon { width: 28px; height: 28px; border-radius: 5px; }
+.game-tile .noicon { display: grid; place-items: center; background: var(--line); color: var(--muted); font-weight: 700; font-size: 20px; }
+.game-grid.compact .game-tile .noicon { font-size: 13px; }
+.game-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.game-tile.current { border-color: #3d8f68; background: #1a3027; }
+.game-now { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.game-now:empty { display: none; }
+.game-now button { padding: 3px 10px; font-size: 12px; }
+.profiles:empty { display: none; }
+.profile { display: inline-flex; align-items: stretch; }
+.profile .seg { border-radius: 7px 0 0 7px; }
+.profile .del { border-radius: 0 7px 7px 0; border-left: 0; padding: 8px 9px; color: var(--muted); background: transparent; border-color: var(--line); }
+input.profile-name { display: inline-block; width: auto; flex: 1; min-width: 160px; margin: 0; padding: 7px 10px; }

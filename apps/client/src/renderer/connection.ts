@@ -1,4 +1,4 @@
-import { parseHostMsg, type ClientMsg, type DenyReason, type HostMsg, type IceCandidate, type ViewMode } from '@couch/shared';
+import { parseHostMsg, type ClientMsg, type DenyReason, type GameInfo, type GameState, type HostMsg, type IceCandidate, type ViewMode } from '@couch/shared';
 
 export interface ConnectionEvents {
   onPaired(deviceId: string, token: string): void;
@@ -11,6 +11,12 @@ export interface ConnectionEvents {
   onInputChannel(dc: RTCDataChannel): void;
   /** The PC now sends only this part of the screen ('full' = all of it). */
   onHostView(mode: ViewMode): void;
+  /** The PC's game library (names and icons). */
+  onLibrary(games: GameInfo[]): void;
+  /** Which library game runs on the PC. */
+  onGame(state: GameState): void;
+  /** A short message from the PC for the player. */
+  onNotice(text: string): void;
   /** The socket or the peer connection died without a deny/kick. The caller decides whether to retry. */
   onLost(): void;
 }
@@ -94,6 +100,12 @@ export class Connection {
         return this.ev.onKicked();
       case 'view':
         return this.ev.onHostView(m.mode);
+      case 'library':
+        return this.ev.onLibrary(m.games);
+      case 'game':
+        return this.ev.onGame(m.state);
+      case 'notice':
+        return this.ev.onNotice(m.text);
       case 'offer':
         return this.answer(m.sdp);
       case 'ice':
