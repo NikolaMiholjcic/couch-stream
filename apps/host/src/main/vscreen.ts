@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import type { Helper } from './helper';
 
 /**
@@ -153,7 +153,7 @@ export function installScript(installer: string, driverZip: string, workDir: str
   const all = [...SPLIT_SIZES.map(([w, h]) => `${w}x${h}`)];
   if (extra && validSize(extra.width, extra.height)) all.push(`${extra.width}x${extra.height}`);
   const sizes = [...new Set(all)].map((s) => `'${s}'`).join(',');
-  const driverDir = join(workDir, 'vdd-driver');
+  const driverDir = win32.join(workDir, 'vdd-driver');
   return [
     "$ErrorActionPreference = 'Stop'",
     `$p = Start-Process -FilePath ${psQuote(installer)} -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru`,
@@ -169,7 +169,7 @@ export function installScript(installer: string, driverZip: string, workDir: str
     '  [IO.File]::WriteAllText($f, $x)',
     '}',
     `Expand-Archive -LiteralPath ${psQuote(driverZip)} -DestinationPath ${psQuote(driverDir)} -Force`,
-    `pnputil /add-driver ${psQuote(join(driverDir, 'MttVDD.inf'))} /install | Out-Null`,
+    `pnputil /add-driver ${psQuote(win32.join(driverDir, 'MttVDD.inf'))} /install | Out-Null`,
     // Keep one device (a declined earlier install can leave a second, driverless one), the working one first.
     "$d = @(Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\\MttVDD' } | Sort-Object { $_.Status -ne 'OK' })",
     '$d | Select-Object -Skip 1 | ForEach-Object { pnputil /remove-device $_.InstanceId | Out-Null }',
