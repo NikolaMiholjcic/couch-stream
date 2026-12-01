@@ -17,7 +17,7 @@ import {
   type GameEntry,
 } from '../src/main/games';
 import { GameRunner, START_GRACE_MS } from '../src/main/runner';
-import { addResolution, isVirtualDisplay, parseDisplays, parseModes, pickHz, validSize } from '../src/main/vscreen';
+import { addResolution, installScript, isVirtualDisplay, parseDisplays, parseModes, pickHz, pickRealMain, pickVirtual, RESTART_SCRIPT, validSize } from '../src/main/vscreen';
 
 const ENV = { WINDIR: 'C:\\Windows', ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', ProgramData: 'C:\\ProgramData', USERPROFILE: 'C:\\Users\\me' };
 
@@ -231,4 +231,39 @@ test('game folders: Unreal and bin layouts watch the whole game', () => {
   expect(gameFolderFor('D:\\Games\\Split Fiction\\Split\\Binaries\\Win64\\SplitFiction.exe')).toBe('D:\\Games\\Split Fiction');
   expect(gameFolderFor('D:\\Games\\Foo\\bin\\foo.exe')).toBe('D:\\Games\\Foo');
   expect(gameFolderFor('D:\\Games\\LEGO Party!\\LEGO Party.exe')).toBe('D:\\Games\\LEGO Party!');
+});
+
+const disp = (device: string, adapter: string, monitor: string, active: boolean, primary = false) => ({
+  device, adapter, monitor, active, primary, x: 0, y: 0, width: active ? 1920 : 0, height: active ? 1080 : 0, hz: active ? 60 : 0,
+});
+
+test('virtual screen: finds it when on, or switched off but connected', () => {
+  const real = disp('D1', 'NVIDIA GeForce RTX 4060', 'Generic PnP Monitor', true, true);
+  const spare = disp('D2', 'NVIDIA GeForce RTX 4060', 'Generic PnP Monitor', false);
+  const emptyOut = disp('D6', 'Virtual Display Driver', '', false);
+  const off = disp('D7', 'Virtual Display Driver', 'Generic PnP Monitor', false);
+  expect(pickVirtual([real, spare, emptyOut])).toBeNull();
+  expect(pickVirtual([real, emptyOut, off])?.device).toBe('D7');
+  expect(pickVirtual([real, off, { ...off, device: 'D8', active: true }])?.device).toBe('D8');
+});
+
+test('virtual screen: the main screen goes back to the remembered real monitor', () => {
+  const a = disp('D1', 'NVIDIA', 'Mon', true);
+  const b = disp('D3', 'NVIDIA', 'Mon', true);
+  const v = disp('D7', 'Virtual Display Driver', 'Generic PnP Monitor', true, true);
+  expect(pickRealMain([v, a, b], 'D3')?.device).toBe('D3');
+  expect(pickRealMain([v, a, b], 'D9')?.device).toBe('D1');
+  expect(pickRealMain([v], null)).toBeNull();
+});
+
+test('virtual screen: admin scripts', () => {
+  const s = installScript("C:\\Temp\\it's\\setup.exe", 'C:\\Temp\\drv.zip', 'C:\\Temp');
+  expect(s).toContain("-FilePath 'C:\\Temp\\it''s\\setup.exe'");
+  expect(s).toContain("'1920x2160','3840x1080')");
+  expect(installScript('a', 'b', 'c', { width: 2560, height: 1080 })).toContain("'1920x2160','3840x1080','2560x1080')");
+  expect(installScript('a', 'b', 'c', { width: 1920, height: 2160 })).toContain("'1920x2160','3840x1080')");
+  expect(s).toContain("pnputil /add-driver 'C:\\Temp\\vdd-driver\\MttVDD.inf' /install");
+  expect(s).toMatch(/remove-device[\s\S]*restart-device/);
+  expect(RESTART_SCRIPT).toContain("'Root\\MttVDD'");
+  expect(RESTART_SCRIPT).toContain('restart-device');
 });

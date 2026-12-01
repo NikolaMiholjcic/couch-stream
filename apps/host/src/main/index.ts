@@ -86,9 +86,13 @@ async function main(): Promise<void> {
   const helper = new Helper(resource('couch-helper.exe'));
   let ready = false;
   // pushState is defined further down; the virtual screen only calls it once main() has set everything up.
-  const vscreen = new VirtualScreen(helper, () => {
-    if (ready) pushState();
-  });
+  const vscreen = new VirtualScreen(
+    helper,
+    () => {
+      if (ready) pushState();
+    },
+    () => settings.get().previousPrimary,
+  );
   const library = new LibraryStore(join(dataDir, 'games.json'));
   const runner = new GameRunner(
     { now: () => Date.now(), start: startGame, close: (g, force) => closeGame(helper, g, force) },
@@ -201,7 +205,7 @@ async function main(): Promise<void> {
             label: `Screen ${i + 1}: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}${d.label && !/^Screen \d/.test(d.label) ? ` · ${d.label}` : ''}`,
           },
     );
-    if (vid === null && vscreen.state.running) out.push({ key: 'screen:virtual', kind: 'screen', label: 'Virtual screen (off)' });
+    if (vid === null && vscreen.state.present) out.push({ key: 'screen:virtual', kind: 'screen', label: 'Virtual screen (off)' });
     try {
       const wins = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: NO_THUMBS });
       const seen = new Set<string>();
@@ -390,6 +394,7 @@ async function main(): Promise<void> {
       supported: helper.available(),
       installed: v.installed,
       running: v.running,
+      present: v.present,
       on: v.on,
       width: v.display?.width ?? 0,
       height: v.display?.height ?? 0,
@@ -751,8 +756,8 @@ async function main(): Promise<void> {
 
   ipcMain.on(IPC.vscreenInstall, (e) => {
     if (!fromWin(e)) return;
-    void vscreen.install(app.getPath('temp')).then(async () => {
-      if (!vscreen.state.running) return;
+    void vscreen.install(app.getPath('temp'), settings.get().vscreenSize).then(async () => {
+      if (!vscreen.state.present) return;
       await vscreen.setOn(true, settings.get().vscreenSize);
       captureVirtual();
     });
