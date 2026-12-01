@@ -213,18 +213,21 @@ Your monitor can't show 1920×2160, but a **virtual screen** can. The game runs 
 With a top/bottom split, each player then gets a full 1920×1080 picture.
 
 1. In the host window, under **Virtual screen**, click **Install it**. The host downloads the free, open-source
-   [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) installer from its GitHub release,
-   checks it is exactly the expected file, and runs it. Windows asks for admin (**Yes**) and then
-   *"Would you like to install this device software?"* (**Install**). This is needed only once.
+   [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) installer and its 24.12.24 driver
+   from the project's GitHub releases, checks both are exactly the expected files, and installs them (the driver inside
+   the newest installer shows no screen on Windows 10, so the 24.12.24 one goes on top). Windows asks for admin
+   (**Yes**) and then *"Would you like to install this device software?"* (**Install**). This is needed only once.
 2. Click a size: **1920×1080** (one player), **1920×2160** (2 players, top/bottom), **3840×1080** (2 players, side by
    side), **3840×2160** (4 players), or type a **custom size**. The virtual screen switches to it, and the host starts
-   capturing it. No admin needed for this.
+   capturing it. No admin needed for these; a custom size the driver doesn't have yet asks for admin once (the host adds
+   it and restarts the virtual screen).
 3. Optional: **Make the virtual screen the main screen**, so games (and games started from a laptop) open there.
    **Make my real monitor the main screen again** undoes it.
 4. Run the game on the virtual screen, borderless, at that size (or move it there with **Win+Shift+←/→**).
 5. Laptops pick *Top half* / *Bottom half*. On the PC, open **Play here** to see your half on your real monitor.
 
-**Turn off** removes the virtual screen until you turn it on again (at the same size). The mouse can wander onto the
+**Turn off** takes the virtual screen off the desktop until you turn it on again (at the same size); if it was the main
+screen, your real monitor becomes the main screen first. The mouse can wander onto the
 virtual screen; if the game cares, use the PC keyboard/mouse player (F8), which holds the pointer still. Remove the
 driver from Windows Settings → Apps → *Virtual Display Driver*. Without the host window, the same is possible from an
 admin PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\setup-virtual-display.ps1 -Width 1920 -Height 2160`.
@@ -261,7 +264,7 @@ admin PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\setup-virtua
 | "The keyboard/mouse helper stopped" | Antivirus may block `couch-kbm.exe` (it reads the keyboard while you play). Allow it, then untick and tick **Add this PC as a player**. |
 | F1/F2 don't open the Play here menu | Another app owns those keys. Use the host window's view list instead. |
 | The virtual screen isn't in the Capture list | Open the list again (it refreshes). Check **Virtual screen** says *On*. |
-| Virtual screen: "the driver is not running" / *Install it again* | Windows' device prompt was declined (or never answered). Click **Install it again** and choose **Install** in the *"Would you like to install this device software?"* box. If you did, restart the PC once. |
+| Virtual screen card shows **Repair** | The driver is on the PC but Windows shows no virtual screen: its device prompt was declined, or it is the driver version that doesn't work on Windows 10. Click **Repair**, then **Yes** and **Install** in the Windows prompts. If it still shows Repair, restart the PC once. |
 | Virtual screen: install seems stuck | Look for the Windows *"Would you like to install this device software?"* box (it can hide behind other windows or blink in the taskbar) and click **Install**. |
 | A game started from a laptop opens on the real monitor | Make the virtual screen the main screen, or move the game there once (many games remember the screen). |
 | "has no window to close" | The game runs without a window the PC can ask to close: use **Force close** (unsaved progress is lost). |

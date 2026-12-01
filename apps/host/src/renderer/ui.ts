@@ -229,13 +229,13 @@ $('vs-primary').onclick = () => api.vscreenPrimary(!last?.vscreen.primary);
 function renderVScreen(s: HostState): void {
   const v = s.vscreen;
   $('vs-unsupported').hidden = v.supported;
-  const ready = v.installed && v.running;
+  const ready = v.installed && v.running && v.present;
   $('vs-missing').hidden = !v.supported || ready;
   $('vs-ready').hidden = !v.supported || !ready;
   $('vs-missing-text').textContent = v.installed
-    ? 'The Virtual Display Driver is on this PC but Windows has not loaded it (its install prompt was declined, or the PC needs a restart).'
+    ? 'The Virtual Display Driver is on this PC, but Windows is not showing the virtual screen. Repair installs the driver version that works on Windows 10 and 11 and restarts it.'
     : 'It uses the free, open-source Virtual Display Driver, which is not installed yet.';
-  $('vs-install').textContent = v.installed ? 'Install it again (Windows asks for admin)' : 'Install it (Windows asks for admin once)';
+  $('vs-install').textContent = v.installed ? 'Repair (Windows asks for admin)' : 'Install it (Windows asks for admin once)';
   $<HTMLButtonElement>('vs-install').disabled = v.busy !== null;
   $('vs-busy').hidden = v.busy === null;
   $('vs-busy').textContent = v.busy ?? '';

@@ -63,6 +63,8 @@ static class CouchHelper {
         case "modes": return args.Length == 2 ? Modes(args[1]) : Usage();
         case "mode": return args.Length == 5 ? SetMode(args[1], int.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4])) : Usage();
         case "primary": return args.Length == 2 ? MakePrimary(args[1]) : Usage();
+        case "attach": return args.Length == 5 ? Attach(args[1], int.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4])) : Usage();
+        case "detach": return args.Length == 2 ? Detach(args[1]) : Usage();
         case "vdd": return args.Length >= 2 ? Vdd(string.Join(" ", args, 1, args.Length - 1)) : Usage();
         case "procs": return args.Length >= 2 ? Procs(args) : Usage();
         case "close": return args.Length == 3 ? Close(args[1], args[2] == "1") : Usage();
@@ -76,7 +78,7 @@ static class CouchHelper {
   }
 
   static int Usage() {
-    Console.WriteLine("err usage: displays | modes <dev> | mode <dev> <w> <h> <hz> | primary <dev> | vdd <cmd> | procs <dir>... | close <dir> <0|1>");
+    Console.WriteLine("err usage: displays | modes <dev> | mode <dev> <w> <h> <hz> | primary <dev> | attach <dev> <w> <h> <hz> | detach <dev> | vdd <cmd> | procs <dir>... | close <dir> <0|1>");
     return 2;
   }
 
@@ -152,6 +154,39 @@ static class CouchHelper {
     dm.dmDisplayFrequency = hz;
     dm.dmFields = DM_WIDTH | DM_HEIGHT | DM_FREQ;
     int r = ChangeDisplaySettingsEx(device, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+    Console.WriteLine(r);
+    return r == 0 ? 0 : 1;
+  }
+
+  // Turns a connected but unused display on, to the right of the others (like "Extend these displays").
+  static int Attach(string device, int w, int h, int hz) {
+    int right = 0;
+    foreach (var dd in Adapters()) {
+      if ((dd.StateFlags & ATTACHED) == 0 || string.Equals(dd.DeviceName, device, StringComparison.OrdinalIgnoreCase)) continue;
+      var cur = NewMode();
+      if (EnumDisplaySettings(dd.DeviceName, ENUM_CURRENT, ref cur)) right = Math.Max(right, cur.dmPositionX + cur.dmPelsWidth);
+    }
+    var dm = NewMode();
+    dm.dmPositionX = right;
+    dm.dmPositionY = 0;
+    dm.dmPelsWidth = w;
+    dm.dmPelsHeight = h;
+    dm.dmDisplayFrequency = hz;
+    dm.dmFields = DM_POSITION | DM_WIDTH | DM_HEIGHT | DM_FREQ;
+    int r = ChangeDisplaySettingsEx(device, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+    int applied = ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+    if (r == 0) r = applied;
+    Console.WriteLine(r);
+    return r == 0 ? 0 : 1;
+  }
+
+  // Takes a display off the desktop ("Disconnect this display"); a zero size means detached.
+  static int Detach(string device) {
+    var dm = NewMode();
+    dm.dmFields = DM_POSITION | DM_WIDTH | DM_HEIGHT;
+    int r = ChangeDisplaySettingsEx(device, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+    int applied = ApplyDisplaySettings(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+    if (r == 0) r = applied;
     Console.WriteLine(r);
     return r == 0 ? 0 : 1;
   }

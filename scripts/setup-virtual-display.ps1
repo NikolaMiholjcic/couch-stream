@@ -43,11 +43,33 @@ if (-not (Get-VirtualDisplayDevice)) {
   Write-Host 'Installing. Windows may ask "Would you like to install this device software?": click Install.'
   Start-Process -FilePath $exe -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
   Start-Sleep -Seconds 5
-  if (-not (Get-VirtualDisplayDevice)) {
-    Write-Host 'The driver did not show up. Install it by hand from github.com/VirtualDrivers/Virtual-Display-Driver/releases, then run this again.' -ForegroundColor Red
+}
+
+# 1b. The driver inside that installer loads on Windows 10 but never shows a monitor (upstream issue #364).
+#     The project's signed 24.12.24 driver works on Windows 10 and 11: put it on top.
+$devs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains 'Root\MttVDD' } | Sort-Object { $_.Status -ne 'OK' })
+if ($devs.Count -eq 0) {
+  Write-Host 'The driver did not show up. Install it by hand from github.com/VirtualDrivers/Virtual-Display-Driver/releases, then run this again.' -ForegroundColor Red
+  exit 1
+}
+$version = ($devs[0] | Get-PnpDeviceProperty DEVPKEY_Device_DriverVersion -ErrorAction SilentlyContinue).Data
+if ($version -ne '11.30.4.434') {
+  $zipUrl = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/24.12.24/Signed-Driver-v24.12.24-x64.zip'
+  $zipSha = 'F93E7CE3D640C83C419B1B72D2C83B2D8E34D83E8B7BA11F3328A40D2DA82FA4'
+  $zip = Join-Path $env:TEMP 'Signed-Driver-v24.12.24-x64.zip'
+  Write-Host 'Downloading the Windows 10/11 driver (24.12.24)...'
+  Invoke-WebRequest -Uri $zipUrl -OutFile $zip -UseBasicParsing
+  if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $zipSha) {
+    Write-Host 'The download is not the expected file, so it was not used.' -ForegroundColor Red
     exit 1
   }
+  $drv = Join-Path $env:TEMP 'vdd-driver'
+  Expand-Archive -LiteralPath $zip -DestinationPath $drv -Force
+  Write-Host 'Installing it. If Windows asks "Would you like to install this device software?", click Install.'
+  pnputil /add-driver (Join-Path $drv 'MttVDD.inf') /install | Out-Null
 }
+# A declined earlier install can leave a second, driverless device: keep only the working one.
+$devs | Select-Object -Skip 1 | ForEach-Object { pnputil /remove-device $_.InstanceId | Out-Null }
 
 # 2. Add the resolution to the driver's settings (a backup of the file is kept).
 $settings = 'C:\VirtualDisplayDriver\vdd_settings.xml'
@@ -76,10 +98,8 @@ if (-not (Test-Path $settings)) {
 
 # 3. Restart the virtual adapter so it picks up the new list.
 Write-Host 'Restarting the virtual display...'
-Get-VirtualDisplayDevice | Disable-PnpDevice -Confirm:$false
-Start-Sleep -Seconds 2
-Get-VirtualDisplayDevice | Enable-PnpDevice -Confirm:$false
-Start-Sleep -Seconds 4
+Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\MttVDD' } | ForEach-Object { pnputil /restart-device $_.InstanceId | Out-Null }
+Start-Sleep -Seconds 6
 
 # 4. Switch the virtual monitor to the new size.
 Add-Type @"

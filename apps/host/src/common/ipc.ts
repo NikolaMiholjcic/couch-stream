@@ -70,6 +70,8 @@ export interface VScreenState {
   installed: boolean;
   /** The driver is loaded; installed but not running means it needs installing again or a restart. */
   running: boolean;
+  /** Windows has the virtual monitor (on or off); loaded without one means it needs repairing. */
+  present: boolean;
   on: boolean;
   width: number;
   height: number;
