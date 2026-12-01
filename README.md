@@ -261,7 +261,7 @@ admin PowerShell: `powershell -ExecutionPolicy Bypass -File scripts\setup-virtua
 | "The keyboard/mouse helper stopped" | Antivirus may block `couch-kbm.exe` (it reads the keyboard while you play). Allow it, then untick and tick **Add this PC as a player**. |
 | F1/F2 don't open the Play here menu | Another app owns those keys. Use the host window's view list instead. |
 | The virtual screen isn't in the Capture list | Open the list again (it refreshes). Check **Virtual screen** says *On*. |
-| Virtual screen: "the driver is not running" | Restart the PC once after installing the driver. |
+| Virtual screen: "the driver is not running" / *Install it again* | Windows' device prompt was declined (or never answered). Click **Install it again** and choose **Install** in the *"Would you like to install this device software?"* box. If you did, restart the PC once. |
 | Virtual screen: install seems stuck | Look for the Windows *"Would you like to install this device software?"* box (it can hide behind other windows or blink in the taskbar) and click **Install**. |
 | A game started from a laptop opens on the real monitor | Make the virtual screen the main screen, or move the game there once (many games remember the screen). |
 | "has no window to close" | The game runs without a window the PC can ask to close: use **Force close** (unsaved progress is lost). |

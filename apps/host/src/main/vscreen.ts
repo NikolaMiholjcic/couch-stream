@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Helper } from './helper';
 
@@ -19,6 +19,19 @@ export const VDD_INSTALLER = {
   file: 'Virtual.Display.Driver-v25.05.03-setup-x64.exe',
 };
 const DEFAULT_DIR = 'C:\\VirtualDisplayDriver';
+/** The driver's command pipe: it only exists while the driver is loaded. */
+export const VDD_PIPE = 'MTTVirtualDisplayPipe';
+const PIPE_DIR = '\\\\.\\pipe\\';
+
+/** Lists the pipes instead of opening ours, so the driver's pipe is not tied up. */
+export function driverRunning(): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    return readdirSync(PIPE_DIR).some((n) => n.toLowerCase() === VDD_PIPE.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 export const MIN_W = 640;
 export const MIN_H = 480;
 export const MAX_W = 7680;
@@ -97,8 +110,10 @@ export function pickHz(modes: Mode[], w: number, h: number): number | null {
 }
 
 export interface VScreenInfo {
-  /** The driver is installed (its settings file exists). */
+  /** The driver's files are there (its settings file exists). */
   installed: boolean;
+  /** The driver is loaded (its command pipe exists). Files without a running driver mean Windows' prompt was declined or a restart is due. */
+  running: boolean;
   /** The virtual monitor is switched on. */
   on: boolean;
   display: HelperDisplay | null;
@@ -106,10 +121,13 @@ export interface VScreenInfo {
   error: string | null;
 }
 
+const NOT_RUNNING =
+  'The virtual screen driver is not running. Click Install again and choose Install when Windows asks "Would you like to install this device software?". If you already did, restart the PC.';
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class VirtualScreen {
-  private info: VScreenInfo = { installed: false, on: false, display: null, busy: null, error: null };
+  private info: VScreenInfo = { installed: false, running: false, on: false, display: null, busy: null, error: null };
   private dir: string | null = null;
 
   constructor(
@@ -131,7 +149,7 @@ export class VirtualScreen {
         /* keep null */
       }
     }
-    this.info = { ...this.info, installed: this.dir !== null, on: display !== null, display };
+    this.info = { ...this.info, installed: this.dir !== null, running: this.dir !== null && driverRunning(), on: display !== null, display };
     this.onChange();
     return this.state;
   }
@@ -155,7 +173,7 @@ export class VirtualScreen {
     try {
       await this.helper.run(['vdd', command], 15_000);
     } catch (e) {
-      if ((e as Error).message === 'no-pipe') throw new Error('The virtual screen driver is not running. Restart the PC once after installing it.');
+      if ((e as Error).message === 'no-pipe') throw new Error(NOT_RUNNING);
       throw e;
     }
   }
@@ -260,6 +278,8 @@ export class VirtualScreen {
         clearInterval(raise);
       }
       if (!(await findVddDir())) throw new Error('The driver did not install.');
+      // The installer reports success even when Windows' device prompt was declined: check the driver really loaded.
+      if (!(await this.waitFor(async () => driverRunning() || null, 20_000))) throw new Error(NOT_RUNNING);
     });
   }
 }

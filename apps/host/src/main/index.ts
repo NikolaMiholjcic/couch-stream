@@ -201,7 +201,7 @@ async function main(): Promise<void> {
             label: `Screen ${i + 1}: ${d.width}×${d.height}${d.primary ? ' (main)' : ''}${d.label && !/^Screen \d/.test(d.label) ? ` · ${d.label}` : ''}`,
           },
     );
-    if (vid === null && vscreen.state.installed) out.push({ key: 'screen:virtual', kind: 'screen', label: 'Virtual screen (off)' });
+    if (vid === null && vscreen.state.running) out.push({ key: 'screen:virtual', kind: 'screen', label: 'Virtual screen (off)' });
     try {
       const wins = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: NO_THUMBS });
       const seen = new Set<string>();
@@ -389,6 +389,7 @@ async function main(): Promise<void> {
     return {
       supported: helper.available(),
       installed: v.installed,
+      running: v.running,
       on: v.on,
       width: v.display?.width ?? 0,
       height: v.display?.height ?? 0,
@@ -751,7 +752,7 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.vscreenInstall, (e) => {
     if (!fromWin(e)) return;
     void vscreen.install(app.getPath('temp')).then(async () => {
-      if (!vscreen.state.installed) return;
+      if (!vscreen.state.running) return;
       await vscreen.setOn(true, settings.get().vscreenSize);
       captureVirtual();
     });

@@ -68,6 +68,8 @@ export interface VScreenState {
   /** couch-helper.exe is there (Windows) so the virtual screen can be managed at all. */
   supported: boolean;
   installed: boolean;
+  /** The driver is loaded; installed but not running means it needs installing again or a restart. */
+  running: boolean;
   on: boolean;
   width: number;
   height: number;

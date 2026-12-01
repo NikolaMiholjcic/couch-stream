@@ -229,14 +229,19 @@ $('vs-primary').onclick = () => api.vscreenPrimary(!last?.vscreen.primary);
 function renderVScreen(s: HostState): void {
   const v = s.vscreen;
   $('vs-unsupported').hidden = v.supported;
-  $('vs-missing').hidden = !v.supported || v.installed;
-  $('vs-ready').hidden = !v.supported || !v.installed;
+  const ready = v.installed && v.running;
+  $('vs-missing').hidden = !v.supported || ready;
+  $('vs-ready').hidden = !v.supported || !ready;
+  $('vs-missing-text').textContent = v.installed
+    ? 'The Virtual Display Driver is on this PC but Windows has not loaded it (its install prompt was declined, or the PC needs a restart).'
+    : 'It uses the free, open-source Virtual Display Driver, which is not installed yet.';
+  $('vs-install').textContent = v.installed ? 'Install it again (Windows asks for admin)' : 'Install it (Windows asks for admin once)';
   $<HTMLButtonElement>('vs-install').disabled = v.busy !== null;
   $('vs-busy').hidden = v.busy === null;
   $('vs-busy').textContent = v.busy ?? '';
   $('vs-error').hidden = v.error === null;
   $('vs-error').textContent = v.error ?? '';
-  if (!v.installed) return;
+  if (!ready) return;
   const captured = s.sourceKey === 'screen:virtual';
   $('vs-status').textContent = v.on
     ? `On: ${v.width}×${v.height}${v.primary ? ' · main screen' : ''}${captured ? ' · laptops see it' : ' · not captured (pick it under Capture)'}`
